@@ -27,8 +27,7 @@ Responses are cached under `la2028/data/cache/` (gitignored). Finished tournamen
 unfinished ones are refetched after a few minutes.
 
 - Official qualification system (IOC/FIVB, version 10 July 2026): https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf
-  Not stored in the repo (IOC copyright). Keep a local copy in `.cache/docs/VBV-LA28-Qualification-System.pdf` (the `.cache/` folder is gitignored):
-  `mkdir -p .cache/docs && curl -L -o .cache/docs/VBV-LA28-Qualification-System.pdf https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf`
+  Not stored in the repo (IOC copyright). Place your own copy at `.cache/docs/VBV-LA28-Qualification-System.pdf` (that folder is gitignored). Do not commit the PDF.
 - `la2028/rules.py`: places, NOC cap, dates, and the best-N setting (default 12; the PDF does not say)
 - `la2028/vis.py`: VIS client
 - `la2028/ranking.py`: our own Olympic Ranking from event results (FIVB has not published one for LA28)
@@ -37,9 +36,9 @@ unfinished ones are refetched after a few minutes.
 - `la2028/plot_race.py`: ranking race, one figure per gender. Each run also appends `la2028/output/projections.csv` (one snapshot per day)
 - `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history, and refresh match stats and weather for events that have started
 - `la2028/validate_paris.py`: compare a Paris-rules run with FIVB's published 10 Jun 2024 ranking
-- `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. Not part of the race plot.
-- `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList)
-- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values. Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
+- `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. NbRallies is not plotted. Not part of the race plot.
+- `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList). An all-zero scout row is missing (`stats_available` false), not a real zero. Futures (type 53) are not stored.
+- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values for events with a published court. WBGT is not computed. Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
 
 ```bash
 python la2028/update.py                   # timeline, both race plots, projections.csv

@@ -44,7 +44,7 @@ drop the header for those). Public but undocumented: cache responses and keep re
 | Official ranking (for validation, later) | `<Requests><Request Type="GetBeachOlympicSelectionRanking" ReferenceDate="YYYY-MM-DD" Gender="W" Fields="Position Points Status SelectionRank Rank TeamName TeamCountryCode NbParticipations"/></Requests>` (XML only) | Works for Paris (2024-06-10); empty for LA28 so far |
 | World ranking (for context) | `<Request Type="GetBeachRanking" Number="150" Fields="No Date" RankingType="9" Gender="W" EntriesFields="No Rank Name FederationCode Points NbTotalResultsTeam"/>` | Yes |
 | Match statistics | `GetBeachStatisticList` with `SumBy="Match"` and `Filter NoTournaments`. Not in the official request list. ItemType 30 is a player; itemType 11 team rows are empty, so team totals are the sum of the two players. An empty string is missing, not zero. A match whose counting fields are all zero was not scouted: those fields are stored blank and `stats_available` is false. Futures (type 53) are not fetched. NbRallies is stored as returned but left out of every metric and plot: the values are not plausible rally counts. | Yes. Identity checks on Spike, Block, Serve, Dig and PointTotal passed on scouted rows. |
-| Match weather | Open-Meteo hourly forecast or archive at the coordinates in `la2028/data/venues.csv`. No API key. | Yes for Itapema. Other 2027 stops have no published court, so no weather. |
+| Match weather | Open-Meteo hourly forecast or archive at the coordinates in `la2028/data/venues.csv`. No API key. WBGT is not computed. | Yes where a court coordinate is stored: Itapema 9582/9583, Finals Doha 7575, Worlds Adelaide 8137, Bhubaneswar 8960, Hamburg 9229. 2027 stops without a published court have no weather. |
 
 ## Rules to implement
 
@@ -100,8 +100,12 @@ drop the header for those). Public but undocumented: cache responses and keep re
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
 5. Outdoor WBGT. Open-Meteo has no WBGT, and its wet bulb is psychrometric, not the
    natural wet bulb in ISO 7243. A homemade globe estimate was removed because it is not
-   from a published source. [not computed. Next step is Liljegren et al. 2008, either
-   implemented from the paper or through a library, after that dependency is approved.]
+   from a published source. [not computed. Do not add a library until one of these is
+   chosen. Liljegren et al. 2008, J. Occup. Environ. Hyg. 5(10):645-655, is the model.
+   Options: implement that paper here with no new dependency; `lwbgt` (Apache-2.0 and
+   the Argonne WBGT 1.1 terms, maintained, the Argonne outdoor WBGT kernel);
+   ECMWF `thermofeel` (Apache-2.0, maintained, Liljegren WBGT plus simpler formulas);
+   `pywbgt` (GPL-3.0, Liljegren plus Dimiceli and Bernard).]
 
 ## Match weather
 
@@ -110,7 +114,11 @@ Hourly Open-Meteo data is joined to each match's `UtcDate`/`UtcTime` at the cour
 The values are gridded model output (a few kilometres), not a sensor on the court, and
 beach wind can differ from the grid. Stored fields are air temperature, psychrometric
 wet bulb (`wet_bulb_temperature_2m`), humidity, wind and radiation. WBGT is not computed
-(`wbgt` blank, `wbgt_status` = `not_computed`). Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
+(`wbgt` blank, `wbgt_status` = `not_computed`). Stored for Itapema (9582, 9583),
+Doha Finals (7575), Adelaide Worlds (8137), Bhubaneswar (8960) and Hamburg 2026 (9229).
+Dubai, João Pessoa, Saquarema, Ostrava, Hamburg 2027 and the 2027 World Championships
+have no single published court coordinate, and the two Europe stops are still TBA, so
+those rows stay blank. Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
 (https://open-meteo.com/).
 
 ## Deployment (TODO: decided 11 Dec 2026, not started)
