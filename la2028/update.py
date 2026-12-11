@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import estimates
 import plot_race
 import plot_timeline
 import ranking
@@ -34,7 +35,11 @@ def run(today: date) -> None:
     plt.close(fig)
 
     events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
+    history = ranking.tournaments_in_window(date(2026, 1, 1), today)
+    catalogue = estimates.learn_catalogue(history, today)
     results = ranking.fetch_results(today, events)
+    live_rows = estimates.running_estimates(events, today, catalogue)
+    results = estimates.merge_results(results, live_rows)
     on_court = ranking.playing_now(today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, today, calendar=events)
@@ -78,6 +83,7 @@ def run(today: date) -> None:
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
     print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")
 
+    _print_estimates(live_rows)
     if not on_court:
         print("playing now: none")
         return
@@ -88,6 +94,24 @@ def run(today: date) -> None:
         print(f"playing now ({event}): {len(teams)} main-draw teams")
         for team in teams:
             print(f"  {team['gender']} {team['team_name']} ({team['noc']})")
+
+
+def _print_estimates(rows: list[dict]) -> None:
+    if not rows:
+        print("estimates: none")
+        return
+    grouped: dict[tuple, list[dict]] = {}
+    for row in rows:
+        grouped.setdefault((row["gender"], row["tournament"]), []).append(row)
+    for (gender, tournament), teams in grouped.items():
+        pending = sum(1 for team in teams if team.get("points_pending"))
+        scored = len(teams) - pending
+        places: dict[int, int] = {}
+        for team in teams:
+            places[int(team["rank"])] = places.get(int(team["rank"]), 0) + 1
+        place_text = ", ".join(f"{place} x{n}" for place, n in sorted(places.items()))
+        kind = "points pending" if pending == len(teams) else f"{scored} estimated, {pending} pending"
+        print(f"out ({gender} {tournament}): {len(teams)} teams, places {place_text}, {kind}")
 
 
 def main() -> None:

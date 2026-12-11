@@ -138,6 +138,18 @@ def _style(status: str, single_point: bool, *, faded: bool = False) -> dict:
     }
 
 
+def _latest_estimated(results: pd.DataFrame, team_key: str) -> bool:
+    """True when this team's most recent counting result is not official yet."""
+    if results is None or results.empty or "estimated" not in results.columns:
+        return False
+    sub = results[results["team_key"] == team_key]
+    if sub.empty:
+        return False
+    last = sub.sort_values("date").iloc[-1]
+    value = last.get("estimated")
+    return bool(value) if pd.notna(value) else False
+
+
 def _end_label(row: dict) -> str:
     needed = int(row["min_events"]) if row.get("min_events") else rules.MIN_RANKING_EVENTS
     return (f"{row['team_name']} ({row['noc']}) {int(row['points']):,} pts, "
@@ -220,8 +232,19 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         faded = projection.mode == "provisional" and _off_track(row)
         style = _style(row["status"], single, faded=faded)
         colour = cmap(i % 20)
+        estimated = _latest_estimated(results, row["team_key"])
+        if estimated and single:
+            # The only point is not FIVB's official result yet.
+            style = dict(style)
+            style["marker"] = "o"
+            style["markerfacecolor"] = "none"
+            style["markeredgewidth"] = 1.6
         ax.plot(xs, ys, color=colour, label=_team_label(row), zorder=3, **style)
-        ax.annotate(_end_label(row), xy=(xs[-1], ys[-1]), xytext=(6, 0),
+        if estimated and not single:
+            ax.plot([xs[-1]], [ys[-1]], linestyle="None", marker="o", color=colour,
+                    markerfacecolor="none", markeredgewidth=1.6, markersize=8, zorder=4)
+        label = _end_label(row) + (" est." if estimated else "")
+        ax.annotate(label, xy=(xs[-1], ys[-1]), xytext=(6, 0),
                     textcoords="offset points", fontsize=7, color=colour, va="center",
                     ha="left", annotation_clip=False)
 
