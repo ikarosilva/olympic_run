@@ -1,10 +1,9 @@
 """Hourly weather at a venue, joined to match times.
 
-Open-Meteo has no WBGT variable (wet_bulb_temperature_2m is a psychrometric wet
-bulb). estimated_wbgt is the ISO 7243 outdoor weighting of that wet bulb, the
-air temperature, and a globe temperature that equals the air temperature when
-solar radiation is zero and rises with shortwave radiation. It is not a
-Liljegren natural-wet-bulb solution. Label it estimated WBGT.
+Open-Meteo has no WBGT variable. wet_bulb_temperature_2m is a psychrometric wet
+bulb, not the natural wet bulb in ISO 7243. WBGT is not computed until a cited
+method is in place (Liljegren et al. 2008, J. Occup. Environ. Hyg. 5:645-655,
+is the usual model). The stored field is blank and wbgt_status is not_computed.
 
 Data licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
 https://open-meteo.com/
@@ -51,28 +50,12 @@ def load_venues(path: Path | None = None) -> pd.DataFrame:
     return frame
 
 
-def iso_wbgt(air_c: float, wet_bulb_c: float, globe_c: float) -> float:
-    """Outdoor WBGT weights from ISO 7243: 0.7 Tnwb + 0.2 Tg + 0.1 Ta."""
-    return 0.7 * wet_bulb_c + 0.2 * globe_c + 0.1 * air_c
-
-
-def estimated_globe_c(air_c: float, shortwave: float, wind_ms: float) -> float:
-    """Globe temperature that is the air temperature in the dark.
-
-    Extra degrees are shortwave (W/m2) divided by a wind-dependent loss.
-    This is a display estimate, not the Liljegren globe balance.
-    """
-    wind = max(float(wind_ms or 0), 0.5)
-    sun = max(float(shortwave or 0), 0.0)
-    return float(air_c) + sun / (40.0 * wind)
-
-
-def estimated_wbgt(air_c, wet_bulb_c, shortwave, wind_ms) -> float | None:
-    if any(value is None or (isinstance(value, float) and pd.isna(value))
-           for value in (air_c, wet_bulb_c)):
-        return None
-    globe = estimated_globe_c(float(air_c), float(shortwave or 0), float(wind_ms or 0))
-    return iso_wbgt(float(air_c), float(wet_bulb_c), globe)
+# WBGT is intentionally not calculated. A previous globe estimate
+# (air + shortwave/(40*wind)) was not from a published source and overstated
+# the globe-air gap in strong sun. Liljegren et al. 2008 is the method to use
+# once it is implemented or a library is approved. Do not fill this from the
+# psychrometric wet bulb.
+WBGT_STATUS = "not_computed"
 
 
 def nearest_hour(moment: datetime, times: list[datetime]) -> datetime | None:
@@ -147,11 +130,8 @@ def match_weather(matches: list[dict], hours: pd.DataFrame) -> pd.DataFrame:
         rec = hours.loc[hours["time"] == chosen].iloc[0].to_dict()
         rec["match_no"] = int(match["no"])
         rec["utc"] = moment.isoformat()
-        air = rec.get("temperature_2m")
-        wet = rec.get("wet_bulb_temperature_2m")
-        rec["estimated_wbgt"] = estimated_wbgt(
-            air, wet, rec.get("shortwave_radiation"), rec.get("wind_speed_10m"),
-        )
+        rec["wbgt"] = None
+        rec["wbgt_status"] = WBGT_STATUS
         rec["weather_source"] = "Open-Meteo.com (CC BY 4.0)"
         rows.append(rec)
     return pd.DataFrame(rows)
@@ -164,9 +144,11 @@ def daily_summary(match_rows: pd.DataFrame) -> pd.DataFrame:
     frame["day"] = pd.to_datetime(frame["utc"]).dt.date
     return frame.groupby("day", as_index=False).agg(
         temperature_2m_mean=("temperature_2m", "mean"),
+        wet_bulb_temperature_2m_mean=("wet_bulb_temperature_2m", "mean"),
+        relative_humidity_2m_mean=("relative_humidity_2m", "mean"),
         wind_speed_10m_max=("wind_speed_10m", "max"),
+        shortwave_radiation_mean=("shortwave_radiation", "mean"),
         cloud_cover_mean=("cloud_cover", "mean"),
-        estimated_wbgt_mean=("estimated_wbgt", "mean"),
         matches=("match_no", "nunique"),
     )
 

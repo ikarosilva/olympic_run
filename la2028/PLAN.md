@@ -98,21 +98,19 @@ drop the header for those). Public but undocumented: cache responses and keep re
    Checked 11 Dec 2026: no 2027 Elite or Challenge event is filed as type 3; those
    stays are still type 51, and the published 2027 calendar has no Challenge events.
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
-5. Estimated WBGT. Open-Meteo has no WBGT. The stored `estimated_wbgt` uses ISO 7243 weights
-   and a globe temperature that equals the air temperature with no sun. It is not Liljegren's
-   natural-wet-bulb model. [keep the estimate, labelled as such, until a tested Liljegren
-   implementation is worth a dependency]
+5. Outdoor WBGT. Open-Meteo has no WBGT, and its wet bulb is psychrometric, not the
+   natural wet bulb in ISO 7243. A homemade globe estimate was removed because it is not
+   from a published source. [not computed. Next step is Liljegren et al. 2008, either
+   implemented from the paper or through a library, after that dependency is approved.]
 
 ## Match weather
 
 Hourly Open-Meteo data is joined to each match's `UtcDate`/`UtcTime` at the court in
 `la2028/data/venues.csv`. A row without coordinates is left blank rather than guessed.
 The values are gridded model output (a few kilometres), not a sensor on the court, and
-beach wind can differ from the grid. Open-Meteo has no WBGT variable. It does have
-`wet_bulb_temperature_2m` (a psychrometric wet bulb). `estimated_wbgt` applies the ISO 7243
-outdoor weights to that wet bulb, the air temperature, and a globe temperature that equals
-the air temperature when shortwave radiation is zero. It is not a Liljegren natural-wet-bulb
-solution. Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
+beach wind can differ from the grid. Stored fields are air temperature, psychrometric
+wet bulb (`wet_bulb_temperature_2m`), humidity, wind and radiation. WBGT is not computed
+(`wbgt` blank, `wbgt_status` = `not_computed`). Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
 (https://open-meteo.com/).
 
 ## Deployment (TODO: decided 11 Dec 2026, not started)
