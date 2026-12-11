@@ -52,5 +52,11 @@ A daily refresh, not installed here. The cache already refuses to ask VIS more t
 
 Per gender, 24 teams: 5 continental champions (2026), 1 world champion (2027),
 14 from the Olympic Ranking (cut-off somewhere in 29 Feb–31 Mar 2028, TBC), 3 Olympic Q-Series winners (May–June 2028), 1 host.
-The race plot's cut line is the points of the last team those rules would qualify. Until a counting event
-has finished (the first is Beach Elite Itapema, 10–13 Dec 2026) the figures have no team lines.
+The race plot's cut line is the points of the last team those rules would qualify. A team needs 8 counting
+events before a ranking place (PDF p3). That strict rule is the official one. Until 8 counting events have
+finished for a gender, the plot is provisional: teams are ranked on points only, the cut line is dashed,
+and the title says so. It switches to strict when the 8th counting event finishes. On the calendar
+published on 11 Dec 2026 that is Beach Elite Hamburg, which ends 8 Aug 2027 (the May Europe stop and
+Ostrava are two events finishing the same day, so they count as two). Teams that can no longer reach 8
+events before the cut-off are faded. Until a counting event has finished (the first is Beach Elite
+Itapema, 10–13 Dec 2026) the figures have no team lines.

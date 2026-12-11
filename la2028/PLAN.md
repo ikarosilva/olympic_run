@@ -47,7 +47,13 @@ drop the header for those). Public but undocumented: cache responses and keep re
 
 1. Counting window: events of type 4/51/52 (and type 3 while COUNT_WORLD_SERIES is on) ending on or after 1 Nov 2026 and before the cut-off.
    The 1 Nov 2026 start is inferred from the tie-break text (PDF p4), not stated directly.
-2. Eligibility: a team needs at least 8 counting events (PDF p3). Teams below are shown as "not yet eligible".
+2. Eligibility: a team needs at least 8 counting events (PDF p3). That rule is the official one
+   (`min_events_mode="strict"`). Until 8 counting events have finished for that gender, the race
+   plot uses provisional mode: teams are ranked on points with the minimum not applied, because
+   the published calendar has only 9 counting events through the 2027 World Championships and
+   almost nobody can have played 8 yet. `on_track_for_min` is events already played plus published
+   counting events still to come before the cut-off. A team that can no longer reach 8 is faded.
+   auto (the default) switches to strict on the day the 8th counting event finishes.
 3. Points: sum of FIVB ranking points earned as a team. Best-N cap: OPEN QUESTION (see below).
 4. NOC cap: max 2 teams per NOC across all routes (continental, Worlds, ranking, host).
 5. One place per athlete: teams that already won a continental or Worlds place are removed from the
@@ -62,7 +68,11 @@ drop the header for those). Public but undocumented: cache responses and keep re
 - Cumulative points over time for the top ~20 teams, from 1 Nov 2026 to the cut-off window.
 - Event lines from the timeline plot in the background (Beach Elite, World Championships).
 - Line style: solid = projected top 14; dashed = over NOC cap; marker = already qualified by another
-  route; faded = fewer than 8 events.
+  route; faded = under 8 events in strict mode, or unable to reach 8 before the cut-off in
+  provisional mode. The provisional cut line is dashed.
+- Both this plot and the timeline mark the calendar as published through the last counting event
+  (`ranking.last_published_counting_end`). A later non-counting event, such as the U21 world
+  championships on 31 Oct 2027 (VIS type 13), does not move that date.
 - Projected cut line computed from the rules, not hard-coded.
 - Optional second panel: points per event (bar chart), as in the commented code in `road2paris.ipynb`.
 
