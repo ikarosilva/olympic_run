@@ -1,0 +1,133 @@
+"""Plot the road to LA28: today -> Olympic Games, with major beach events.
+
+Usage (from the repo root):
+    python la2028/plot_timeline.py [--today YYYY-MM-DD] [--no-challenge]
+
+Writes la2028/data/calendar_<today>.csv and la2028/output/timeline_<today>.png.
+"""
+import argparse
+from datetime import date, timedelta
+from pathlib import Path
+
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import pandas as pd
+
+import rules
+import vis
+
+HERE = Path(__file__).parent
+RANKING_TYPES = {vis.TYPE_WORLD_CHAMPS: "World Championships",
+                 vis.TYPE_BEACH_ELITE: "Beach Elite",
+                 vis.TYPE_CHALLENGE: "Challenge"}
+
+
+def load_events(today: date) -> pd.DataFrame:
+    raw = pd.DataFrame(vis.tournaments(str(today - timedelta(days=7)), str(rules.GAMES[1])))
+    df = raw[raw["type"].isin(RANKING_TYPES)].copy()
+    df["start"] = pd.to_datetime(df["startDateMainDraw"]).dt.date
+    df["end"] = pd.to_datetime(df["endDateMainDraw"]).dt.date
+    df = df[df["end"] >= today]
+    # One row per event: men's and women's draws share a code apart from the M/W prefix.
+    df["key"] = df["code"].where(df["code"].str[0].isin(["M", "W"]), "?" + df["code"]).str[1:]
+    df["gender"] = df["gender"].map({0: "M", 1: "W"})
+    ev = (df.groupby("key")
+            .agg(name=("name", "first"), type=("type", "first"), start=("start", "min"),
+                 end=("end", "max"), genders=("gender", lambda g: "".join(sorted(set(g)))),
+                 country=("countryCode", "first"))
+            .reset_index().sort_values("start"))
+    ev["category"] = ev["type"].map(RANKING_TYPES)
+    ev["label"] = (ev["name"].str.replace(r"^(BPT |Beach )?Elite( -)? ", "", regex=True)
+                             .str.replace("FIVB Beach Volleyball ", "").str.strip())
+    ev.loc[ev["label"].str.fullmatch(r"-?\s*Europe"), "label"] = "Europe (venue TBC)"
+    ev.loc[ev["genders"] != "MW", "label"] += " (" + ev["genders"] + ")"
+    return ev
+
+
+def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(24, 9))
+    x0, x1 = today - timedelta(days=10), rules.GAMES[1] + timedelta(days=10)
+
+    # Rule-based windows from the LA28 qualification document
+    ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1], color="gray", alpha=0.25)
+    ax.text(rules.RANKING_CUTOFF_WINDOW[0], 0.97, "Olympic Ranking cut-off\n(29 Feb - 31 Mar 2028, TBC)\n14 places",
+            transform=ax.get_xaxis_transform(), fontsize=11, va="top")
+    for i, (name, s, e) in enumerate(rules.Q_SERIES):
+        ax.axvspan(s, e + timedelta(days=1), color="tab:purple", alpha=0.6)
+        ax.text(s, 0.30 + 0.22 * i, name, rotation=90, transform=ax.get_xaxis_transform(), fontsize=11,
+                color="tab:purple", ha="right", va="bottom")
+    ax.axvspan(rules.GAMES[0], rules.GAMES[1], color="red", alpha=0.3)
+    ax.text(rules.GAMES[0], 0.97, "LA28 Olympic Games\n14-30 Jul 2028", transform=ax.get_xaxis_transform(),
+            fontsize=13, color="darkred", va="top", ha="right", weight="bold")
+    ax.axvline(rules.SPORT_ENTRIES_DEADLINE, color="darkred", linestyle=":", linewidth=1.5)
+
+    # Tournaments from VIS
+    # Events finishing the same day share one line and one label
+    elite = (ev[ev["category"] == "Beach Elite"]
+             .groupby("end", as_index=False).agg(start=("start", "min"), label=("label", " + ".join)))
+    for i, r in enumerate(elite.itertuples()):
+        live = r.start <= today <= r.end
+        ax.axvline(r.end, color="tab:blue", linestyle="-" if live else ":", linewidth=3, alpha=0.8)
+        ax.text(r.end + timedelta(days=3 if live else 0), 0.04 + 0.13 * (i % 3),
+                r.label + (" (this week)" if live else ""), rotation=90,
+                transform=ax.get_xaxis_transform(), fontsize=11, color="tab:blue",
+                ha="left" if live else "right", va="bottom",
+                weight="bold" if live else "normal")
+    for r in ev[ev["category"] == "World Championships"].itertuples():
+        ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:orange", alpha=0.6)
+        ax.text(r.start, 0.97, f"World Championships\n{r.country}, {r.start:%d %b}-{r.end:%d %b %Y}\n1 place",
+                transform=ax.get_xaxis_transform(), fontsize=12, color="tab:orange", va="top", ha="right",
+                weight="bold")
+    if show_challenge:
+        for r in ev[ev["category"] == "Challenge"].itertuples():
+            ax.plot([r.end, r.end], [0, 0.03], color="tab:green", linewidth=3,
+                    transform=ax.get_xaxis_transform())
+
+    # Where the published FIVB calendar stops
+    last = ev["end"].max()
+    if pd.notna(last) and last < rules.RANKING_CUTOFF_WINDOW[0]:
+        ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
+                   hatch="//", edgecolor="lightgray", linewidth=0)
+        ax.text(last + timedelta(days=10), 0.75, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
+                transform=ax.get_xaxis_transform(), fontsize=11, color="gray")
+
+    ax.axvline(today, color="k", linewidth=3)
+    ax.text(today, 1.01, f"Today {today:%d %b %Y}", transform=ax.get_xaxis_transform(), fontsize=12)
+
+    ax.set_xlim(x0, x1)
+    ax.set_yticks([])
+    ax.xaxis.set_major_locator(mdates.MonthLocator())
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
+    ax.grid(axis="x", alpha=0.3)
+    handles = [plt.Line2D([], [], color="tab:blue", linestyle=":", linewidth=3, label="Beach Elite (counts for ranking)"),
+               plt.Rectangle((0, 0), 1, 1, color="tab:orange", alpha=0.6, label="World Championships")]
+    if show_challenge and (ev["category"] == "Challenge").any():
+        handles.append(plt.Line2D([], [], color="tab:green", linewidth=3, label="Challenge (counts for ranking)"))
+    handles += [plt.Rectangle((0, 0), 1, 1, color="gray", alpha=0.25, label="Ranking cut-off window"),
+                plt.Rectangle((0, 0), 1, 1, color="tab:purple", alpha=0.6, label="Olympic Q-Series (3 places)"),
+                plt.Line2D([], [], color="darkred", linestyle=":", label="Sport entries deadline (26 Jun 2028)")]
+    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.08), ncol=6, fontsize=11, frameon=False)
+    ax.set_title("Road to LA28: beach volleyball qualification timeline", fontsize=16, pad=24)
+    fig.tight_layout()
+    return fig
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--today", type=date.fromisoformat, default=date.today())
+    p.add_argument("--no-challenge", action="store_true", help="hide Challenge events")
+    a = p.parse_args()
+
+    ev = load_events(a.today)
+    (HERE / "data").mkdir(exist_ok=True)
+    (HERE / "output").mkdir(exist_ok=True)
+    ev.drop(columns="key").to_csv(HERE / "data" / f"calendar_{a.today}.csv", index=False)
+    fig = plot(ev, a.today, not a.no_challenge)
+    out = HERE / "output" / f"timeline_{a.today}.png"
+    fig.savefig(out, dpi=120)
+    print(f"{len(ev)} events -> {out}")
+    print(ev[["start", "end", "category", "label", "genders"]].to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
