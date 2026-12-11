@@ -1,0 +1,9 @@
+# LA28 pipeline. Edit this file, then lock it with:
+#   pip-compile --generate-hashes requirements.in
+pandas
+numpy
+matplotlib
+requests
+# Reviewed build: no PyPI provenance attestation, so the version stays pinned
+# and the lock file carries sha256 hashes.
+thermofeel==2.3.0

@@ -1,0 +1,5 @@
+# Development tools. Not installed by the LA28 pipeline or a future publish job.
+-r requirements.in
+pytest
+pip-tools
+pip-audit
