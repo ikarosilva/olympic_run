@@ -97,6 +97,18 @@ drop the header for those). Public but undocumented: cache responses and keep re
    stays are still type 51, and the published 2027 calendar has no Challenge events.
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
 
+## Match weather
+
+Hourly Open-Meteo data is joined to each match's `UtcDate`/`UtcTime` at the court in
+`la2028/data/venues.csv`. A row without coordinates is left blank rather than guessed.
+The values are gridded model output (a few kilometres), not a sensor on the court, and
+beach wind can differ from the grid. Open-Meteo has no WBGT variable. It does have
+`wet_bulb_temperature_2m` (a psychrometric wet bulb). `estimated_wbgt` applies the ISO 7243
+outdoor weights to that wet bulb, the air temperature, and a globe temperature that equals
+the air temperature when shortwave radiation is zero. It is not a Liljegren natural-wet-bulb
+solution. Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
+(https://open-meteo.com/).
+
 ## Deployment (TODO: decided 11 Dec 2026, not started)
 
 Decision: publish the plots on GitHub Pages, updated automatically by a scheduled
