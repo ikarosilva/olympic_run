@@ -1,6 +1,12 @@
+# Paris notebook
 pandas
 matplotlib
 seaborn
 numpy
 jupyter
+
+# LA2028
 requests
+
+# dev
+pytest
