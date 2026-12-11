@@ -56,7 +56,8 @@ drop the header for those). Public but undocumented: cache responses and keep re
    non-overlapping counting events this team can still play before the cut-off. Main-draw date
    ranges that intersect count as one (greedy pick by earliest end), and an event already played
    blocks the other half of that pair. A team that can no longer reach 8 is faded. auto (the
-   default) switches to strict once 14 teams meet the minimum. "strict" and "provisional" stay
+   default) switches to strict once 14 teams meet the minimum, and always from the ranking
+   cut-off date (`RANKING_CUTOFF`) even if fewer than 14 have. "strict" and "provisional" stay
    explicit overrides.
 3. Points: sum of FIVB ranking points earned as a team. Best-N cap: OPEN QUESTION (see below).
 4. NOC cap: max 2 teams per NOC across all routes (continental, Worlds, ranking, host).

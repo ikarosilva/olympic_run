@@ -266,6 +266,26 @@ def test_auto_switches_when_fourteen_teams_meet_the_minimum():
     assert status[ranking.team_key(3, 4)] == "qualifier"
 
 
+def test_auto_is_strict_from_the_cutoff_without_fourteen_eligible_teams():
+    rows = _events(1, 2, "A", "BRA", [100] * 7)
+    before = ranking.standings(pd.DataFrame(rows), date(2027, 6, 1))
+    early = ranking.project(before, [], gender="W", as_of=date(2027, 6, 1))
+    assert early.mode == "provisional"
+    assert early.cutoff_forced is False
+
+    on_cutoff = ranking.standings(pd.DataFrame(rows), rules.RANKING_CUTOFF)
+    late = ranking.project(on_cutoff, [], gender="W", as_of=rules.RANKING_CUTOFF)
+    assert late.mode == "strict"
+    assert late.cutoff_forced is True
+    assert late.table.iloc[0]["status"] == "ineligible"
+
+    override = ranking.project(
+        on_cutoff, [], gender="W", as_of=rules.RANKING_CUTOFF, min_events_mode="provisional",
+    )
+    assert override.mode == "provisional"
+    assert override.cutoff_forced is False
+
+
 def test_last_published_counting_event_ignores_later_non_counting_events():
     # U21 worlds (type 13) end 31 Oct 2027. They are not a counting event, so the
     # calendar note stays on the World Championships.

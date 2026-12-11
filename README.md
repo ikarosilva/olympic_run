@@ -57,7 +57,7 @@ Per gender, 24 teams: 5 continental champions (2026), 1 world champion (2027),
 The race plot's cut line is the points of the last team those rules would qualify. A team needs 8 counting
 events before a ranking place (PDF p3). That strict rule is the official one. The plot stays provisional
 (ranked on points only, dashed cut, title says so) until at least 14 teams of that gender have played 8
-counting events. On the calendar published on 11 Dec 2026 a team can play at most 8 of the 9 counting
+counting events, or until the ranking cut-off (29 Feb 2028 in the current setting), whichever comes first. On the calendar published on 11 Dec 2026 a team can play at most 8 of the 9 counting
 events through the World Championships: the May Europe stop and Ostrava both end 30 May 2027, so they
 count as one. Strict mode therefore cannot apply before that calendar ends, and only once 14 teams have
 actually played 8. Teams that can no longer reach 8 events before the cut-off are faded. Until a counting

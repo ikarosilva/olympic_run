@@ -352,20 +352,28 @@ def _greedy_nonoverlapping(spans: list[tuple[date, date]]) -> int:
     return count
 
 
-def _resolve_mode(mode: str, n_eligible: int, min_events: int) -> str:
+def _resolve_mode(mode: str, n_eligible: int, min_events: int, *,
+                  as_of: date | None = None, cutoff: date | None = None) -> tuple[str, bool]:
     """strict applies the PDF p3 minimum. provisional ranks on points without it.
 
     auto stays provisional until at least RANKING_PLACES teams of that gender
-    have played the minimum (8 for LA28). "strict" and "provisional" are
-    overrides. A ruleset with no minimum is already strict.
+    have played the minimum (8 for LA28), or until the ranking cut-off, whichever
+    comes first. From the cut-off date the official minimum applies even if fewer
+    than 14 teams have reached it. "strict" and "provisional" are overrides.
+    A ruleset with no minimum is already strict.
+
+    The second value is True only when auto chose strict because `as_of` is on
+    or after the cut-off and fewer than RANKING_PLACES teams meet the minimum.
     """
     if mode not in ("strict", "provisional", "auto"):
         raise ValueError("min_events_mode must be strict, provisional, or auto")
     if mode != "auto":
-        return mode
+        return mode, False
     if min_events <= 0 or n_eligible >= rules.RANKING_PLACES:
-        return "strict"
-    return "provisional"
+        return "strict", False
+    if as_of is not None and cutoff is not None and as_of >= cutoff:
+        return "strict", True
+    return "provisional", False
 
 
 def remaining_playable_events(calendar: pd.DataFrame | None, *, gender: str,
@@ -540,6 +548,7 @@ class Projection:
     unbroken_tie: bool
     worlds_reallocated: int
     mode: str = "strict"   # resolved: "strict" or "provisional"
+    cutoff_forced: bool = False  # auto became strict because as_of is on/after the cut-off
 
 
 def _players(row) -> frozenset[int]:
@@ -602,7 +611,9 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
         else:
             n_eligible = 0
         threshold = int(view["min_events"].iloc[0]) if "min_events" in view.columns else rules.MIN_RANKING_EVENTS
-    mode = _resolve_mode(min_events_mode, n_eligible, threshold)
+    mode, cutoff_forced = _resolve_mode(
+        min_events_mode, n_eligible, threshold, as_of=as_of, cutoff=rules.RANKING_CUTOFF,
+    )
     if table is not None and not table.empty:
         for record in view.to_dict("records"):
             players = _players(record)
@@ -655,6 +666,7 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
         unbroken_tie=unbroken,
         worlds_reallocated=sum(1 for r in out_rows if r["note"].startswith("Worlds place reallocated")),
         mode=mode,
+        cutoff_forced=cutoff_forced,
     )
 
 
