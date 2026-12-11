@@ -28,9 +28,10 @@ def _table(rows, **kwargs):
 
 
 def _status(rows, quotas=(), **kwargs):
+    mode = kwargs.get("min_events_mode", "auto")
     table = _table(rows, **kwargs)
     gender = rows[0]["gender"]
-    proj = ranking.project(table, list(quotas), gender=gender, as_of=AS_OF)
+    proj = ranking.project(table, list(quotas), gender=gender, as_of=AS_OF, min_events_mode=mode)
     return proj, {row["team_key"]: row["status"] for row in proj.table.to_dict("records")}
 
 
@@ -201,9 +202,79 @@ def test_eight_event_minimum_blocks_a_higher_total():
 
 
 def test_one_event_is_not_enough_to_qualify():
-    proj, status = _status([_row(1, 2, "A", "BRA", 1200)])
+    # The official minimum (PDF p3). auto would not apply it yet: only one event has finished.
+    proj, status = _status([_row(1, 2, "A", "BRA", 1200)], min_events_mode="strict")
     assert status[ranking.team_key(1, 2)] == "ineligible"
+    assert proj.mode == "strict"
     assert proj.cut_points is None
+
+
+def _calendar(n_future, *, gender="W", start_no=5000):
+    rows = []
+    for i in range(n_future):
+        rows.append({
+            "no": start_no + i, "name": f"Future {i}", "type": 51, "gender": gender,
+            "end": START + timedelta(days=30 + i), "status": 1,
+        })
+    return pd.DataFrame(rows)
+
+
+def test_provisional_ignores_the_minimum_and_keeps_the_other_rules():
+    quota = ranking.Quota("W", frozenset((1, 2)), "NED", "continental",
+                          date(2026, 8, 16), "Nijeboer/Schoon", "EuroBeachVolley")
+    rows = [
+        _row(1, 2, "Champions", "NED", 900),
+        _row(1, 9, "New partner", "NED", 800),
+        _row(3, 4, "US1", "USA", 700),
+        _row(5, 6, "US2", "USA", 600),
+        _row(7, 8, "Next", "SUI", 500),
+    ]
+    proj, status = _status(rows, quotas=[quota], min_events_mode="provisional")
+    assert proj.mode == "provisional"
+    assert status[ranking.team_key(1, 2)] == "qualified_other"
+    assert status[ranking.team_key(1, 9)] == "qualified_other"  # one place per athlete
+    assert status[ranking.team_key(3, 4)] == "qualifier"
+    assert status[ranking.team_key(5, 6)] == "noc_cap"          # host already used one USA slot
+    assert status[ranking.team_key(7, 8)] == "qualifier"
+    assert proj.cut_points is None  # two ranking places, fourteen required
+
+
+def test_auto_switches_to_strict_at_eight_finished_events():
+    seven = _events(1, 2, "A", "BRA", [100] * 7)
+    proj, status = _status(seven)
+    assert proj.mode == "provisional"
+    assert status[ranking.team_key(1, 2)] == "qualifier"
+
+    eight = _events(1, 2, "A", "BRA", [100] * 8)
+    proj, status = _status(eight)
+    assert proj.mode == "strict"
+    assert status[ranking.team_key(1, 2)] == "qualifier"
+
+    short = _events(3, 4, "B", "SUI", [1000] * 7)
+    proj, status = _status(eight + short)
+    assert proj.mode == "strict"
+    assert status[ranking.team_key(3, 4)] == "ineligible"
+
+
+def test_on_track_uses_only_the_published_counting_calendar():
+    played = _events(1, 2, "A", "BRA", [100, 100])
+    # 4 future elites, plus a futures event and one elite on the cut-off day.
+    cal = _calendar(4)
+    extra = pd.DataFrame([
+        {"no": 9, "name": "Futures", "type": vis.TYPE_FUTURES, "gender": "W",
+         "end": START + timedelta(days=40), "status": 1},
+        {"no": 10, "name": "Too late", "type": 51, "gender": "W",
+         "end": rules.RANKING_CUTOFF, "status": 1},
+    ])
+    cal = pd.concat([cal, extra], ignore_index=True)
+    table = ranking.standings(pd.DataFrame(played), AS_OF, calendar=cal)
+    # 2 played + 4 remaining = 6, short of 8. The futures event and the cut-off day do not count.
+    assert bool(table.iloc[0]["on_track_for_min"]) is False
+
+    longer = pd.concat([cal, _calendar(3, start_no=6000)], ignore_index=True)
+    table = ranking.standings(pd.DataFrame(played), AS_OF, calendar=longer)
+    # 2 + 7 = 9
+    assert bool(table.iloc[0]["on_track_for_min"]) is True
 
 
 def test_noc_cap_keeps_two_teams():

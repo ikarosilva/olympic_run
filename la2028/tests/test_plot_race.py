@@ -79,8 +79,8 @@ def test_cut_line_and_styles_come_from_the_rules():
     assert dashed.get_linestyle() == "--"
     assert starred.get_marker() == "*"
 
-    faded_table = ranking.standings(pd.DataFrame(short), today)  # default: 8 events
-    faded = ranking.project(faded_table, [], gender="W", as_of=today)
+    faded_table = ranking.standings(pd.DataFrame(short), today, min_events_mode="strict")
+    faded = ranking.project(faded_table, [], gender="W", as_of=today, min_events_mode="strict")
     fig2 = plot_race.plot_gender(
         gender="W", gender_name="women", results=pd.DataFrame(short), projection=faded,
         events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
@@ -91,8 +91,9 @@ def test_cut_line_and_styles_come_from_the_rules():
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):
     today = date(2026, 12, 11)
-    table = ranking.standings(pd.DataFrame([_row(1, 2, "A/B", "BRA", 100)]), today)
-    proj = ranking.project(table, [], gender="W", as_of=today)
+    table = ranking.standings(pd.DataFrame([_row(1, 2, "A/B", "BRA", 100)]), today,
+                              min_events_mode="strict")
+    proj = ranking.project(table, [], gender="W", as_of=today, min_events_mode="strict")
     path = tmp_path / "projections.csv"
     assert plot_race.append_projections(path, today, {"W": proj}) == "appended"
     assert plot_race.append_projections(path, today, {"W": proj}) == "duplicate"

@@ -319,10 +319,88 @@ def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:
     return pts
 
 
+def _resolve_mode(mode: str, finished_events: int, min_events: int) -> str:
+    """strict applies the PDF p3 minimum. provisional ranks on points without it.
+
+    auto stays provisional until `min_events` counting events have finished for
+    that gender, then switches to strict. The switch uses the ruleset minimum
+    (8 for LA28).
+    """
+    if mode not in ("strict", "provisional", "auto"):
+        raise ValueError("min_events_mode must be strict, provisional, or auto")
+    if mode != "auto":
+        return mode
+    if min_events <= 0 or finished_events >= min_events:
+        return "strict"
+    return "provisional"
+
+
+def remaining_counting_events(calendar: pd.DataFrame | None, *, gender: str,
+                              ruleset: rules.RuleSet, cutoff: date,
+                              finished_nos: set[int]) -> int | None:
+    """Published counting events still to come for one gender.
+
+    Only events in the active ruleset, ending inside the window and before the
+    cut-off, and not already in the results. None when no calendar was passed.
+    """
+    if calendar is None:
+        return None
+    if calendar.empty:
+        return 0
+    n = 0
+    for row in calendar.to_dict("records"):
+        if row.get("gender") != gender or row.get("end") is None or pd.isna(row.get("end")):
+            continue
+        try:
+            event_type = int(row["type"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if event_type not in ruleset.counting_types:
+            continue
+        end = _as_date(row["end"])
+        if end < ruleset.window_start or end >= cutoff:
+            continue
+        try:
+            number = int(row["no"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if number in finished_nos:
+            continue
+        n += 1
+    return n
+
+
+def last_published_counting_end(events: pd.DataFrame | None,
+                                ruleset: rules.RuleSet | None = None) -> date | None:
+    """End date of the latest published event whose type is in the active ruleset.
+
+    The timeline and the race plot both use this, so the "calendar published
+    through" note cannot drift. Non-counting events (youth worlds, national
+    tours) do not extend it.
+    """
+    rs = ruleset or rules.la28_rules()
+    if events is None or events.empty or "end" not in getattr(events, "columns", []):
+        return None
+    if "type" not in events.columns:
+        return None
+    sub = events[events["type"].isin(rs.counting_types)]
+    if sub.empty:
+        return None
+    ends = [_as_date(value) for value in sub["end"] if value is not None and not pd.isna(value)]
+    return max(ends) if ends else None
+
+
 def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
               min_events: int | None = None, cutoff: date | None = None,
-              ruleset: rules.RuleSet | None = None) -> pd.DataFrame:
-    """One row per team, best team first, with points as of `as_of`."""
+              ruleset: rules.RuleSet | None = None,
+              min_events_mode: str = "auto",
+              calendar: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per team, best team first, with points as of `as_of`.
+
+    `min_events_mode` does not change the points. It is recorded so project()
+    can ignore the PDF p3 minimum while the calendar cannot yet reach it.
+    `on_track_for_min` is n_events plus remaining published counting events.
+    """
     rs = ruleset or rules.la28_rules()
     best_n = rs.best_n if best_n is None else int(best_n)
     min_events = rs.min_events if min_events is None else int(min_events)
@@ -330,7 +408,8 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
     if best_n < 1:
         raise ValueError("best_n must be at least 1")
     columns = ["team_key", "team_name", "noc", "gender", "points", "n_events",
-               "n_counted", "results_desc", "eligible", "player1", "player2", "tie_key"]
+               "n_counted", "results_desc", "eligible", "on_track_for_min",
+               "finished_events", "min_events", "player1", "player2", "tie_key"]
     if results is None or results.empty:
         return pd.DataFrame(columns=columns)
 
@@ -344,12 +423,24 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
     if df.empty:
         return pd.DataFrame(columns=columns)
 
+    finished_nos = {
+        gender: set(int(n) for n in grp["tournament_no"])
+        for gender, grp in df.groupby("gender")
+    }
+    finished_counts = {gender: len(nos) for gender, nos in finished_nos.items()}
+    _resolve_mode(min_events_mode, 0, min_events)  # reject an unknown mode here
+
     built = []
     for (gender, key), grp in df.groupby(["gender", "team_key"], sort=False):
         grp = grp.sort_values("date")
         pts = _points_for_tiebreak(grp)
         total, n_events, ordered = _tiebreak_key(pts, best_n)
         last = grp.iloc[-1]
+        remaining = remaining_counting_events(
+            calendar, gender=gender, ruleset=rs, cutoff=cutoff,
+            finished_nos=finished_nos.get(gender, set()),
+        )
+        on_track = None if remaining is None else n_events + remaining >= min_events
         built.append({
             "team_key": key,
             "team_name": last["team_name"],
@@ -359,7 +450,10 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
             "n_events": n_events,
             "n_counted": min(n_events, best_n),
             "results_desc": ordered,
-            "eligible": n_events >= min_events,  # PDF p3
+            "eligible": n_events >= min_events,  # PDF p3, whether or not it is applied
+            "on_track_for_min": on_track,
+            "finished_events": finished_counts.get(gender, 0),
+            "min_events": min_events,
             "player1": int(last["player1"]),
             "player2": int(last["player2"]),
             "tie_key": (total, n_events, ordered),
@@ -392,6 +486,7 @@ class Projection:
     places: int
     unbroken_tie: bool
     worlds_reallocated: int
+    mode: str = "strict"   # resolved: "strict" or "provisional"
 
 
 def _players(row) -> frozenset[int]:
@@ -400,7 +495,8 @@ def _players(row) -> frozenset[int]:
 
 def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
             as_of: date | None = None, places: int | None = None,
-            max_per_noc: int | None = None, host_noc: str | None = None) -> Projection:
+            max_per_noc: int | None = None, host_noc: str | None = None,
+            min_events_mode: str = "auto") -> Projection:
     """Who would take the Olympic Ranking places as of `as_of`.
 
     Walk the standings after removing athletes who already have a continental or
@@ -439,12 +535,24 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
     ranking_players: set[int] = set()
     out_rows = []
     qualifiers = []
+    view = table.iloc[0:0] if table is None else table
+    if table is not None and not table.empty and "gender" in table.columns:
+        view = table[table["gender"] == gender]
+    elif table is not None and not table.empty:
+        view = table
+    if view.empty:
+        finished = 0
+        threshold = rules.MIN_RANKING_EVENTS
+    else:
+        finished = int(view["finished_events"].iloc[0]) if "finished_events" in view.columns else 0
+        threshold = int(view["min_events"].iloc[0]) if "min_events" in view.columns else rules.MIN_RANKING_EVENTS
+    mode = _resolve_mode(min_events_mode, finished, threshold)
     if table is not None and not table.empty:
-        view = table[table["gender"] == gender] if "gender" in table.columns else table
         for record in view.to_dict("records"):
             players = _players(record)
             note = ""
-            if not record["eligible"]:
+            # Provisional ranks on points. The minimum (PDF p3) is not applied.
+            if mode == "strict" and not record["eligible"]:
                 status, note = "ineligible", "not enough counting events"
             elif players & other_players:
                 status, note = "qualified_other", "athlete already qualified"
@@ -490,6 +598,7 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
         places=places,
         unbroken_tie=unbroken,
         worlds_reallocated=sum(1 for r in out_rows if r["note"].startswith("Worlds place reallocated")),
+        mode=mode,
     )
 
 
