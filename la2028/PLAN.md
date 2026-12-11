@@ -1,0 +1,73 @@
+# LA28 Olympic Ranking race: plan
+
+Goal: one plot per gender showing the race for the 14 Olympic Ranking places for LA28 beach
+volleyball, updated after each event, in the style of the Paris 2024 notebook (`road2paris.ipynb`).
+
+Rules source: `la2028/docs/VBV-LA28-Qualification-System.pdf` (version 10 July 2026).
+Rule constants already coded in `la2028/rules.py`.
+
+## Status (11 Dec 2026)
+
+- Done: timeline plot (`la2028/plot_timeline.py`), VIS client (`la2028/vis.py`), rules constants.
+- Beach Elite Itapema (10-13 Dec 2026) is the first counting event since 1 Nov 2026 in the VIS calendar,
+  so the ranking plots will be nearly empty until 2027.
+- FIVB has not published an LA28 Olympic Ranking yet (`GetBeachOlympicSelectionRanking` returns nothing
+  for dates after June 2024). We compute our own from event results.
+
+## Qualification format (per gender, 24 teams)
+
+| Route | Places | When |
+|---|---|---|
+| Continental Championships / Tour Finals | 5 | 1 Aug - 15 Nov 2026 (already played) |
+| World Championships (Netherlands) | 1 | 13-22 Aug 2027 |
+| Olympic Ranking | 14 | cut-off between 29 Feb and 31 Mar 2028 (TBC) |
+| Olympic Q-Series (Shanghai, Montreal, Orlando) | 3 | May - June 2028 |
+| Host (USA) | 1 | guaranteed |
+
+Max 2 teams per NOC. An athlete can win at most one quota place.
+
+## Data needs
+
+All from the FIVB VIS web service: `GET https://www.fivb.org/Vis2009/XmlRequest.asmx?Request=<xml>`.
+Send `Accept: application/json` for JSON (some request types are XML only and return a `NotInJson` error;
+drop the header for those). Public but undocumented: cache responses and keep request volume low.
+
+| Need | VIS request | Verified |
+|---|---|---|
+| Counting events | `GetBeachTournamentList` with `<Filter FirstDate LastDate/>`; keep `Type` 4 (World Champs), 51 (Beach Elite), 52 (Challenge). 53 (Futures) does not count. Men's/women's draws are separate tournaments whose `Code` differs by the M/W prefix. | Yes |
+| Results per event | `<Request Type="GetBeachTeamList" Fields="No Name Rank EarnedPointsTeam NoPlayer1 NoPlayer2 FederationCode"><Filter NoTournament="..."/></Request>`. `Rank` and `EarnedPointsTeam` are null until the event is finished. | Yes (Elite Hamburg 2026 women, no 9230: Brunner/Hüberli rank 1, 1200 pts) |
+| Team identity | Pair of player ids (`NoPlayer1`, `NoPlayer2`), sorted. Do NOT key on surnames (Paris data had collisions such as two different Piersma/van Driel teams). | Yes |
+| Tournament status | `Status` on tournament; on matches 1 = scheduled, 5 = in progress, 15 = finished (inferred from data, undocumented) | Partly |
+| Continental champions (5 per gender) | 2026 continental events (VIS `Type` 7 and others) or a hand-maintained list | No |
+| Official ranking (for validation, later) | `<Requests><Request Type="GetBeachOlympicSelectionRanking" ReferenceDate="YYYY-MM-DD" Gender="W" Fields="Position Points Status SelectionRank Rank TeamName TeamCountryCode NbParticipations"/></Requests>` (XML only) | Works for Paris (2024-06-10); empty for LA28 so far |
+| World ranking (for context) | `<Request Type="GetBeachRanking" Number="150" Fields="No Date" RankingType="9" Gender="W" EntriesFields="No Rank Name FederationCode Points NbTotalResultsTeam"/>` | Yes |
+
+## Rules to implement
+
+1. Counting window: events of type 4/51/52 ending on or after 1 Nov 2026 and before the cut-off.
+   The 1 Nov 2026 start is inferred from the tie-break text (PDF p4), not stated directly.
+2. Eligibility: a team needs at least 8 counting events (PDF p3). Teams below are shown as "not yet eligible".
+3. Points: sum of FIVB ranking points earned as a team. Best-N cap: OPEN QUESTION (see below).
+4. NOC cap: max 2 teams per NOC across all routes (continental, Worlds, ranking, host).
+5. One place per athlete: teams that already won a continental or Worlds place are removed from the
+   ranking race; the next team moves up.
+6. Host: USA has one guaranteed place per gender; US teams in the ranking compete for a second.
+7. Projected cut line: points of the 14th team that would qualify after rules 2-6.
+8. Tie-breaks (PDF p4): total points from 1 Nov 2026, then number of events, then best single result,
+   second best, etc.
+
+## Plot (one per gender)
+
+- Cumulative points over time for the top ~20 teams, from 1 Nov 2026 to the cut-off window.
+- Event lines from the timeline plot in the background (Beach Elite, World Championships).
+- Line style: solid = projected top 14; dashed = over NOC cap; marker = already qualified by another
+  route; faded = fewer than 8 events.
+- Projected cut line computed from the rules, not hard-coded.
+- Optional second panel: points per event (bar chart), as in the commented code in `road2paris.ipynb`.
+
+## Open questions (defaults in brackets)
+
+1. Best-N cap on results? The LA28 PDF does not say. Paris used best 12. [configurable, default 12;
+   validate against FIVB's ranking once published]
+2. Continental champions: from VIS or a hand-written list? [hand-written CSV `la2028/data/continental_champions.csv`]
+3. Live projection during an event from the bracket? [no; rebuild after each event finishes]
