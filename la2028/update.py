@@ -22,6 +22,9 @@ import plot_race
 import plot_timeline
 import ranking
 import rules
+import stats
+import vis
+import weather
 
 
 def run(today: date) -> None:
@@ -84,6 +87,7 @@ def run(today: date) -> None:
     print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")
 
     _print_estimates(live_rows)
+    _refresh_match_data(events, today)
     if not on_court:
         print("playing now: none")
         return
@@ -112,6 +116,43 @@ def _print_estimates(rows: list[dict]) -> None:
         place_text = ", ".join(f"{place} x{n}" for place, n in sorted(places.items()))
         kind = "points pending" if pending == len(teams) else f"{scored} estimated, {pending} pending"
         print(f"out ({gender} {tournament}): {len(teams)} teams, places {place_text}, {kind}")
+
+
+def _refresh_match_data(events, today: date) -> None:
+    """Stats and weather for counting events that have already started."""
+    ruleset = rules.la28_rules()
+    venues = weather.load_venues()
+    if events is None or events.empty:
+        return
+    for event in events.itertuples(index=False):
+        if int(event.type) not in ruleset.counting_types:
+            continue
+        end = ranking._as_date(event.end)
+        if end < ruleset.window_start or end >= ruleset.cutoff:
+            continue
+        start = getattr(event, "start", None)
+        if start is not None and not (isinstance(start, float) and pd.isna(start)):
+            if ranking._as_date(start) > today:
+                continue
+        finished = end < today
+        try:
+            report = stats.save_tournament(int(event.no), finished=finished)
+        except Exception as exc:
+            print(f"stats {event.gender} {event.no}: {type(exc).__name__}: {exc}")
+        else:
+            cov = report["coverage"]
+            print(f"stats {event.gender} {event.no}: {cov['with_stats']}/{cov['matches']} matches, "
+                  f"identity failures {len(report['failures'])}")
+        try:
+            matches = vis.match_list(int(event.no), finished=finished)
+            path = weather.save_tournament_weather(int(event.no), matches, today, venues)
+        except Exception as exc:
+            print(f"weather {event.gender} {event.no}: {type(exc).__name__}: {exc}")
+            continue
+        if path is None:
+            print(f"weather {event.gender} {event.no}: no coordinates")
+        else:
+            print(f"weather {event.gender} {event.no} -> {path.name}")
 
 
 def main() -> None:

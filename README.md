@@ -35,14 +35,18 @@ unfinished ones are refetched after a few minutes.
 - `la2028/data/continental_champions.csv`: 2026 continental winners verified from VIS and the linked reports
 - `la2028/plot_timeline.py`: timeline from today to the Games
 - `la2028/plot_race.py`: ranking race, one figure per gender. Each run also appends `la2028/output/projections.csv` (one snapshot per day)
-- `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history
+- `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history, and refresh match stats and weather for events that have started
 - `la2028/validate_paris.py`: compare a Paris-rules run with FIVB's published 10 Jun 2024 ranking
+- `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. Not part of the race plot.
+- `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList)
+- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values. Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
 
 ```bash
 python la2028/update.py                   # timeline, both race plots, projections.csv
 python la2028/plot_timeline.py            # la2028/output/timeline_<date>.png
 python la2028/plot_race.py                # la2028/output/race_men_<date>.png and race_women_<date>.png
 python la2028/plot_race.py --today 2026-12-11 --best-n 12 --cutoff 2028-02-29
+python la2028/plot_team_stats.py          # team_stats_event_<date>.png and team_stats_season_<date>.png
 pytest la2028/tests
 ```
 

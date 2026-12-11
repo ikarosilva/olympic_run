@@ -43,6 +43,8 @@ drop the header for those). Public but undocumented: cache responses and keep re
 | Continental champions (5 per gender) | 2026 continental events (VIS `Type` 7 and others) or a hand-maintained list | No |
 | Official ranking (for validation, later) | `<Requests><Request Type="GetBeachOlympicSelectionRanking" ReferenceDate="YYYY-MM-DD" Gender="W" Fields="Position Points Status SelectionRank Rank TeamName TeamCountryCode NbParticipations"/></Requests>` (XML only) | Works for Paris (2024-06-10); empty for LA28 so far |
 | World ranking (for context) | `<Request Type="GetBeachRanking" Number="150" Fields="No Date" RankingType="9" Gender="W" EntriesFields="No Rank Name FederationCode Points NbTotalResultsTeam"/>` | Yes |
+| Match statistics | `GetBeachStatisticList` with `SumBy="Match"` and `Filter NoTournaments`. Not in the official request list. ItemType 30 is a player; itemType 11 team rows are empty, so team totals are the sum of the two players. An empty string is missing, not zero. | Yes, on Itapema 2026 (9582): 192 player rows. Identity checks on Spike, Block, Serve, Dig and PointTotal passed on the stored sample. Futures rows can be all zeros. |
+| Match weather | Open-Meteo hourly forecast or archive at the coordinates in `la2028/data/venues.csv`. No API key. | Yes for Itapema. Other 2027 stops have no published court, so no weather. |
 
 ## Rules to implement
 
@@ -96,6 +98,10 @@ drop the header for those). Public but undocumented: cache responses and keep re
    Checked 11 Dec 2026: no 2027 Elite or Challenge event is filed as type 3; those
    stays are still type 51, and the published 2027 calendar has no Challenge events.
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
+5. Estimated WBGT. Open-Meteo has no WBGT. The stored `estimated_wbgt` uses ISO 7243 weights
+   and a globe temperature that equals the air temperature with no sun. It is not Liljegren's
+   natural-wet-bulb model. [keep the estimate, labelled as such, until a tested Liljegren
+   implementation is worth a dependency]
 
 ## Match weather
 
@@ -153,6 +159,13 @@ Steps:
 Official FIVB VIS documentation (field names, enums; where it disagrees with live data, trust live data):
 - Request list: https://www.fivb.org/VisSDK/VisWebService/
 - Data model and enums: https://www.fivb.org/VisSDK/Fivb.Vis.Model/
+
+Open-Meteo (hourly forecast and historical archive; no API key):
+- Forecast variables: https://open-meteo.com/en/docs
+- Licence (CC BY 4.0; attribute "Weather data by Open-Meteo.com"): https://open-meteo.com/en/licence
+- Hourly names used: `temperature_2m`, `relative_humidity_2m`, `dew_point_2m`, `wind_speed_10m`, `wind_gusts_10m`, `wind_direction_10m`, `shortwave_radiation`, `direct_radiation`, `diffuse_radiation`, `cloud_cover`, `wet_bulb_temperature_2m`. There is no WBGT variable.
+
+`GetBeachStatisticList` is not on the official VIS request list. Field names were checked against live Itapema data. A description of the request is in MaciejRud/beach-volley-live `docs/PLAN-STATYSTYKI.md` (Polish, reference only; do not copy that code).
 
 Other GitHub projects using VIS (reference only; do not copy code):
 | Repo | What | Licence | Use |
