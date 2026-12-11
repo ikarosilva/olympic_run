@@ -34,17 +34,18 @@ drop the header for those). Public but undocumented: cache responses and keep re
 
 | Need | VIS request | Verified |
 |---|---|---|
-| Counting events | `GetBeachTournamentList` with `<Filter FirstDate LastDate/>`; keep `Type` 4 (World Champs), 51 (Beach Elite), 52 (Challenge). 53 (Futures) does not count. Men's/women's draws are separate tournaments whose `Code` differs by the M/W prefix. | Yes |
-| Results per event | `<Request Type="GetBeachTeamList" Fields="No Name Rank EarnedPointsTeam NoPlayer1 NoPlayer2 FederationCode"><Filter NoTournament="..."/></Request>`. `Rank` and `EarnedPointsTeam` are null until the event is finished. | Yes (Elite Hamburg 2026 women, no 9230: Brunner/Hüberli rank 1, 1200 pts) |
+| Counting events | `GetBeachTournamentList` with `<Filter FirstDate LastDate/>`; keep `Type` 4 (World Champs), 51 (Beach Elite), 52 (Challenge), and 3 (Beach World Series) while `COUNT_WORLD_SERIES` is on. 53 (Futures) does not count for LA28. Men's/women's draws are separate tournaments whose `Code` differs by the M/W prefix. | Yes |
+| Results per event | `GetBeachTeamList` with `Rank`, `EarnedPointsTeam`, player ids, `FederationCode`, `IsInMainDraw`. A draw counts only when tournament `Status` is 7, or every `IsInMainDraw` team has a rank and points. | Yes |
 | Team identity | Pair of player ids (`NoPlayer1`, `NoPlayer2`), sorted. Do NOT key on surnames (Paris data had collisions such as two different Piersma/van Driel teams). | Yes |
-| Tournament status | `Status` on tournament; on matches 1 = scheduled, 5 = in progress, 15 = finished (inferred from data, undocumented) | Partly |
+| Tournament status | BeachTournamentStatus: 0 NotOpen, 1 Open, 6 Running, 7 Finished, 8 PaymentPending, 9 Paid. Live feeds also use 10 for cancelled events, which is not in that list. Status 8 is common on completed 2023-24 events. | Yes, with those two live-data exceptions |
+| Match status | BeachMatchStatus: 1 Scheduled, 2 ReadyToStart, 3 InSet1, 4 Set1Finished, 5 InSet2, 6 Set2Finished, 7 InSet3, 8 Set3Finished, 9 InSet4, 10 Set4Finished, 11 InSet5, 12 Finished, 13 OfficialResult, 14 Corrected, 15 Closed. 3/5/7/9/11 are in a set; 4/6/8/10 are between sets. The docs call 2 ReadyToStart, not a between-sets code. Use `UtcDate`/`UtcTime` for match times (`TimeZone` and `City` are unreliable). | Yes |
 | Continental champions (5 per gender) | 2026 continental events (VIS `Type` 7 and others) or a hand-maintained list | No |
 | Official ranking (for validation, later) | `<Requests><Request Type="GetBeachOlympicSelectionRanking" ReferenceDate="YYYY-MM-DD" Gender="W" Fields="Position Points Status SelectionRank Rank TeamName TeamCountryCode NbParticipations"/></Requests>` (XML only) | Works for Paris (2024-06-10); empty for LA28 so far |
 | World ranking (for context) | `<Request Type="GetBeachRanking" Number="150" Fields="No Date" RankingType="9" Gender="W" EntriesFields="No Rank Name FederationCode Points NbTotalResultsTeam"/>` | Yes |
 
 ## Rules to implement
 
-1. Counting window: events of type 4/51/52 ending on or after 1 Nov 2026 and before the cut-off.
+1. Counting window: events of type 4/51/52 (and type 3 while COUNT_WORLD_SERIES is on) ending on or after 1 Nov 2026 and before the cut-off.
    The 1 Nov 2026 start is inferred from the tie-break text (PDF p4), not stated directly.
 2. Eligibility: a team needs at least 8 counting events (PDF p3). Teams below are shown as "not yet eligible".
 3. Points: sum of FIVB ranking points earned as a team. Best-N cap: OPEN QUESTION (see below).
