@@ -17,7 +17,6 @@ matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
-import seaborn as sns
 
 import ranking
 import rules
@@ -191,8 +190,9 @@ def _roster_text(teams: list[dict]) -> str:
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
                 show_challenge: bool, playing: list[dict] | None = None) -> plt.Figure:
-    sns.set_theme(style="whitegrid")
     fig, ax = plt.subplots(figsize=(22, 10))
+    ax.set_axisbelow(True)
+    ax.grid(True, color="0.9")
     x0 = rules.RANKING_POINTS_START - timedelta(days=4)
     x1 = rules.RANKING_CUTOFF_WINDOW[1] + timedelta(days=6)
     ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1],
