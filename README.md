@@ -49,7 +49,7 @@ pytest la2028/tests
 A daily refresh, not installed here. The cache already refuses to ask VIS more than once every 5 minutes; once a day is enough. Change the path to this checkout:
 
 ```
-0 7 * * * cd /home/ikaro/git/olympic_run && .venv/bin/python la2028/update.py
+0 7 * * * cd /path/to/olympic_run && .venv/bin/python la2028/update.py
 ```
 
 Per gender, 24 teams: 5 continental champions (2026), 1 world champion (2027),
