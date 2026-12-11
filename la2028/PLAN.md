@@ -161,6 +161,7 @@ Official FIVB VIS documentation (field names, enums; where it disagrees with liv
 Open-Meteo (hourly forecast and historical archive; no API key):
 - Forecast variables: https://open-meteo.com/en/docs
 - Licence (CC BY 4.0; attribute "Weather data by Open-Meteo.com"): https://open-meteo.com/en/licence
+  Every stored weather table carries that line.
 - Hourly names used: `temperature_2m`, `relative_humidity_2m`, `dew_point_2m`, `wind_speed_10m`, `wind_gusts_10m`, `wind_direction_10m`, `shortwave_radiation`, `direct_radiation`, `diffuse_radiation`, `cloud_cover`, `wet_bulb_temperature_2m`. There is no WBGT variable.
 
 `GetBeachStatisticList` is not on the official VIS request list. Field names were checked against live Itapema data. A description of the request is in MaciejRud/beach-volley-live `docs/PLAN-STATYSTYKI.md` (Polish, reference only; do not copy that code).

@@ -36,6 +36,7 @@ def test_match_weather_joins_the_nearest_hour():
     assert joined.iloc[0]["wet_bulb_temperature_2m"] == 22.0
     assert pd.isna(joined.iloc[0]["wbgt"])
     assert joined.iloc[0]["wbgt_status"] == "not_computed"
+    assert joined.iloc[0]["weather_source"] == "Weather data by Open-Meteo.com"
 
 
 def test_missing_coordinates_do_not_call_the_api(monkeypatch):

@@ -41,6 +41,8 @@ HOURLY = ",".join([
 # Recent dates stay on the forecast API (it can look back a few days). Older
 # dates use the historical archive. Five days is inside the archive delay.
 ARCHIVE_LAG_DAYS = 5
+# Required credit for the CC BY 4.0 licence: https://open-meteo.com/en/licence
+ATTRIBUTION = "Weather data by Open-Meteo.com"
 
 
 def load_venues(path: Path | None = None) -> pd.DataFrame:
@@ -132,7 +134,7 @@ def match_weather(matches: list[dict], hours: pd.DataFrame) -> pd.DataFrame:
         rec["utc"] = moment.isoformat()
         rec["wbgt"] = None
         rec["wbgt_status"] = WBGT_STATUS
-        rec["weather_source"] = "Open-Meteo.com (CC BY 4.0)"
+        rec["weather_source"] = ATTRIBUTION
         rows.append(rec)
     return pd.DataFrame(rows)
 
@@ -150,7 +152,7 @@ def daily_summary(match_rows: pd.DataFrame) -> pd.DataFrame:
         shortwave_radiation_mean=("shortwave_radiation", "mean"),
         cloud_cover_mean=("cloud_cover", "mean"),
         matches=("match_no", "nunique"),
-    )
+    ).assign(weather_source=ATTRIBUTION)
 
 
 def save_tournament_weather(tournament_no: int, matches: list[dict], today: date,
