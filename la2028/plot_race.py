@@ -24,6 +24,21 @@ import rules
 
 HERE = Path(__file__).parent
 SHOW = 20
+PROJECTIONS = HERE / "output" / "projections.csv"
+# below-cut and shared-athlete are real outcomes of the projection. They are
+# not one of the four status names in the history file's brief.
+PROJECTION_STATUS = {
+    "qualifier": "qualified-ranking",
+    "noc_cap": "over-NOC-cap",
+    "qualified_other": "qualified-other-route",
+    "ineligible": "not-eligible",
+    "outside": "below-cut",
+    "shared_athlete": "shared-athlete",
+}
+PROJECTION_COLUMNS = [
+    "run_date", "gender", "rank", "team", "noc", "points",
+    "n_events", "eligible", "status", "cut_points",
+]
 
 
 def _label(name: str) -> str:
@@ -261,6 +276,48 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     return fig
 
 
+def append_projections(path: Path, run_date: date,
+                       projections: dict[str, ranking.Projection]) -> str:
+    """Append one row per team. A second run on the same date writes nothing.
+
+    Returns "appended", "duplicate", or "empty". An empty ranking does not
+    stamp the date, so a later run the same day can still record one.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        existing = pd.read_csv(path, dtype=str)
+    else:
+        existing = pd.DataFrame(columns=PROJECTION_COLUMNS)
+    if not existing.empty and (existing["run_date"] == run_date.isoformat()).any():
+        return "duplicate"
+    rows = []
+    for gender, proj in projections.items():
+        table = proj.table
+        if table is None or table.empty:
+            continue
+        cut = "" if proj.cut_points is None else str(int(proj.cut_points))
+        for rank, row in enumerate(table.to_dict("records"), start=1):
+            rows.append({
+                "run_date": run_date.isoformat(),
+                "gender": gender,
+                "rank": rank,
+                "team": row["team_name"],
+                "noc": row["noc"],
+                "points": int(row["points"]),
+                "n_events": int(row["n_events"]),
+                "eligible": "yes" if row["eligible"] else "no",
+                "status": PROJECTION_STATUS.get(row["status"], row["status"]),
+                "cut_points": cut,
+            })
+    if not rows:
+        if not path.exists():
+            pd.DataFrame(columns=PROJECTION_COLUMNS).to_csv(path, index=False)
+        return "empty"
+    out = pd.concat([existing, pd.DataFrame(rows, columns=PROJECTION_COLUMNS)], ignore_index=True)
+    out.to_csv(path, index=False)
+    return "appended"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Plot the LA28 Olympic ranking race")
     parser.add_argument("--today", type=date.fromisoformat, default=date.today())
@@ -279,9 +336,11 @@ def main():
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff)
     (HERE / "output").mkdir(exist_ok=True)
+    projections = {}
 
     for slug, code in (("men", "M"), ("women", "W")):
         proj = ranking.project(table, quotas, gender=code, as_of=args.today)
+        projections[code] = proj
         fig = plot_gender(gender=code, gender_name=slug, results=results, projection=proj,
                           events=events, quotas=quotas, today=args.today, best_n=args.best_n,
                           show_challenge=not args.no_challenge,
@@ -294,6 +353,8 @@ def main():
         print(f"{slug}: {n_events} counting events, {n_places} ranking places, cut={proj.cut_points} -> {out}")
         if n_places:
             print(proj.qualifiers[["place", "team_name", "noc", "points", "n_events"]].to_string(index=False))
+    added = append_projections(PROJECTIONS, args.today, projections)
+    print(f"projections: {added} {args.today} -> {PROJECTIONS}")
 
 
 if __name__ == "__main__":

@@ -87,3 +87,20 @@ def test_cut_line_and_styles_come_from_the_rules():
     )
     faded_line = next(line for line in fig2.axes[0].lines if "8 events" in (line.get_label() or ""))
     assert faded_line.get_alpha() < 0.5
+
+
+def test_projection_history_is_one_snapshot_per_day(tmp_path):
+    today = date(2026, 12, 11)
+    table = ranking.standings(pd.DataFrame([_row(1, 2, "A/B", "BRA", 100)]), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    path = tmp_path / "projections.csv"
+    assert plot_race.append_projections(path, today, {"W": proj}) == "appended"
+    assert plot_race.append_projections(path, today, {"W": proj}) == "duplicate"
+    saved = pd.read_csv(path)
+    assert list(saved.columns) == plot_race.PROJECTION_COLUMNS
+    assert len(saved) == 1
+    assert saved.iloc[0]["status"] == "not-eligible"
+    assert saved.iloc[0]["eligible"] == "no"
+    assert int(saved.iloc[0]["n_events"]) == 1
+    assert plot_race.append_projections(path, today + timedelta(days=1), {"W": proj}) == "appended"
+    assert len(pd.read_csv(path)) == 2
