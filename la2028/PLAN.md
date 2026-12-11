@@ -78,3 +78,17 @@ drop the header for those). Public but undocumented: cache responses and keep re
    Checked 11 Dec 2026: no 2027 Elite or Challenge event is filed as type 3; those
    stays are still type 51, and the published 2027 calendar has no Challenge events.
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
+
+## References
+
+Official FIVB VIS documentation (field names, enums; where it disagrees with live data, trust live data):
+- Request list: https://www.fivb.org/VisSDK/VisWebService/
+- Data model and enums: https://www.fivb.org/VisSDK/Fivb.Vis.Model/
+
+Other GitHub projects using VIS (reference only; do not copy code):
+| Repo | What | Licence | Use |
+|---|---|---|---|
+| [MaciejRud/beach-volley-live](https://github.com/MaciejRud/beach-volley-live) | Next.js live-score app on VIS; `docs/FIVB-API-Documentation.md` and `LEARNINGS.md` document status codes, team fields (`IsInMainDraw`), UTC times and pitfalls | none (all rights reserved) | Read for API knowledge, e.g. live match detection |
+| [claromes/fivbvis](https://github.com/claromes/fivbvis) | Python VIS client (PyPI `fivbvis`), 11 beach requests, raw XML | GPL-3.0 | Reference; we keep our own `vis.py` |
+| [openvolley/fivbvis](https://github.com/openvolley/fivbvis) | R VIS client with caching | MIT | Reference |
+| [BigTimeStats/beach-volleyball](https://github.com/BigTimeStats/beach-volleyball) | AVP + FIVB match archive with match stats (kills, errors, hitting %) for about 20 FIVB events; data to Jan 2022 | none stated | Possible historical team stats later |
