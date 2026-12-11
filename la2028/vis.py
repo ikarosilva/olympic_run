@@ -12,11 +12,18 @@ import requests
 
 VIS_URL = "https://www.fivb.org/Vis2009/XmlRequest.asmx"
 
-# VIS beach tournament type codes observed in GetBeachTournamentList (Dec 2026)
-TYPE_WORLD_CHAMPS = 4
-TYPE_BEACH_ELITE = 51   # Beach Pro Tour Elite (now "Beach Elite")
-TYPE_CHALLENGE = 52     # Beach Pro Tour Challenge
-TYPE_FUTURES = 53       # Beach Pro Tour Futures (does not count for LA28 ranking)
+# VIS beach tournament type codes.
+# The March 2024 SDK (BeachTournamentType) stops at 50. 51-54 are live-data values.
+TYPE_WORLD_SERIES = 3   # SDK name WorldSeries. Live name "Beach World Series" (from 2027).
+TYPE_WORLD_CHAMPS = 4   # SDK: WorldChamp
+TYPE_BEACH_ELITE = 51   # Beach Pro Tour Elite (now "Beach Elite"); not in the 2024 SDK
+TYPE_CHALLENGE = 52     # Beach Pro Tour Challenge; not in the 2024 SDK
+TYPE_FUTURES = 53       # Beach Pro Tour Futures (does not count for LA28); not in the 2024 SDK
+TYPE_BPT_FINALS = 54    # Beach Pro Tour Finals; not in the 2024 SDK
+
+# BeachTournamentStatus in the SDK. Live feeds also use 10 for cancelled events.
+TOURNAMENT_RUNNING = 6
+TOURNAMENT_FINISHED = 7
 
 # Refetch unfinished tournaments and the live calendar no more often than this.
 CACHE_TTL = 300  # seconds

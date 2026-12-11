@@ -30,7 +30,12 @@ RESULT_COLUMNS = [
     "date", "tournament", "tournament_no", "gender", "type",
     "team_key", "team_name", "noc", "rank", "points", "player1", "player2",
 ]
-COUNTING_TYPES = (vis.TYPE_WORLD_CHAMPS, vis.TYPE_BEACH_ELITE, vis.TYPE_CHALLENGE)
+def counting_types() -> tuple[int, ...]:
+    """Worlds, Beach Elite, Challenge, plus Beach World Series when the setting is on."""
+    types = (vis.TYPE_WORLD_CHAMPS, vis.TYPE_BEACH_ELITE, vis.TYPE_CHALLENGE)
+    if rules.COUNT_WORLD_SERIES:
+        types = types + (vis.TYPE_WORLD_SERIES,)
+    return types
 
 
 def team_key(player_a, player_b) -> str:
@@ -143,7 +148,7 @@ def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
         return empty_results()
     rows = []
     for event in tournaments.itertuples(index=False):
-        if event.type not in COUNTING_TYPES:
+        if event.type not in counting_types():
             continue
         end = _as_date(event.end)
         if end < rules.RANKING_POINTS_START or end >= cutoff or end > today:
@@ -195,7 +200,7 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
 
     df = results.copy()
     df["date"] = df["date"].map(_as_date)
-    df = df[df["type"].isin(COUNTING_TYPES)]
+    df = df[df["type"].isin(counting_types())]
     df = df[(df["date"] >= rules.RANKING_POINTS_START) & (df["date"] < cutoff) & (df["date"] <= as_of)]
     if df.empty:
         return pd.DataFrame(columns=columns)

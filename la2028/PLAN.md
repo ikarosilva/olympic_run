@@ -71,3 +71,9 @@ drop the header for those). Public but undocumented: cache responses and keep re
    validate against FIVB's ranking once published]
 2. Continental champions: from VIS or a hand-written list? [hand-written CSV `la2028/data/continental_champions.csv`]
 3. Live projection during an event from the bracket? [no; rebuild after each event finishes]
+4. Does the Beach World Series (VIS type 3) count? The LA28 PDF (p3-4) names only the
+   World Championships and Beach Pro Tour Elite and Challenge. VIS lists Beach World
+   Series Dubai, 20-24 Jan 2027 (tournaments 9584 men / 9585 women), as type 3.
+   Checked 11 Dec 2026: no 2027 Elite or Challenge event is filed as type 3; those
+   stays are still type 51, and the published 2027 calendar has no Challenge events.
+   [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]

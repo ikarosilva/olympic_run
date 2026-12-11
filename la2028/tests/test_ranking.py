@@ -68,6 +68,15 @@ def test_best_n_drops_the_worst_result():
     assert table.iloc[0]["points"] == sum(range(2, 14))
 
 
+def test_world_series_follows_the_setting(monkeypatch):
+    row = _row(1, 2, "A", "BRA", 100, event_type=vis.TYPE_WORLD_SERIES)
+    monkeypatch.setattr(rules, "COUNT_WORLD_SERIES", True)
+    counted = ranking.standings(pd.DataFrame([row]), AS_OF, min_events=1)
+    assert counted.iloc[0]["points"] == 100
+    monkeypatch.setattr(rules, "COUNT_WORLD_SERIES", False)
+    assert ranking.standings(pd.DataFrame([row]), AS_OF, min_events=1).empty
+
+
 def test_futures_and_results_outside_the_window_do_not_count():
     rows = [
         _row(1, 2, "A", "BRA", 1000, day=-1),                       # 31 Oct 2026

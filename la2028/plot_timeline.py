@@ -19,7 +19,8 @@ import vis
 HERE = Path(__file__).parent
 RANKING_TYPES = {vis.TYPE_WORLD_CHAMPS: "World Championships",
                  vis.TYPE_BEACH_ELITE: "Beach Elite",
-                 vis.TYPE_CHALLENGE: "Challenge"}
+                 vis.TYPE_CHALLENGE: "Challenge",
+                 vis.TYPE_WORLD_SERIES: "Beach World Series"}
 
 
 def load_events(today: date) -> pd.DataFrame:
@@ -38,7 +39,9 @@ def load_events(today: date) -> pd.DataFrame:
             .reset_index().sort_values("start"))
     ev["category"] = ev["type"].map(RANKING_TYPES)
     ev["label"] = (ev["name"].str.replace(r"^(BPT |Beach )?Elite( -)? ", "", regex=True)
-                             .str.replace("FIVB Beach Volleyball ", "").str.strip())
+                             .str.replace("FIVB Beach Volleyball ", "")
+                             .str.replace("Beach World Series ", "World Series ", regex=False)
+                             .str.strip())
     ev.loc[ev["label"].str.fullmatch(r"-?\s*Europe"), "label"] = "Europe (venue TBC)"
     ev.loc[ev["genders"] != "MW", "label"] += " (" + ev["genders"] + ")"
     return ev
@@ -78,6 +81,11 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
         ax.text(r.start, 0.97, f"World Championships\n{r.country}, {r.start:%d %b}-{r.end:%d %b %Y}\n1 place",
                 transform=ax.get_xaxis_transform(), fontsize=12, color="tab:orange", va="top", ha="right",
                 weight="bold")
+    for r in ev[ev["category"] == "Beach World Series"].itertuples():
+        ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:cyan", alpha=0.55)
+        counted = "counts" if rules.COUNT_WORLD_SERIES else "not counted"
+        ax.text(r.start, 0.62, f"World Series\n{r.label}\n{r.start:%d %b}–{r.end:%d %b %Y}\n({counted})",
+                transform=ax.get_xaxis_transform(), fontsize=11, color="tab:cyan", va="top", ha="left")
     if show_challenge:
         for r in ev[ev["category"] == "Challenge"].itertuples():
             ax.plot([r.end, r.end], [0, 0.03], color="tab:green", linewidth=3,
@@ -100,7 +108,9 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
     ax.grid(axis="x", alpha=0.3)
     handles = [plt.Line2D([], [], color="tab:blue", linestyle=":", linewidth=3, label="Beach Elite (counts for ranking)"),
-               plt.Rectangle((0, 0), 1, 1, color="tab:orange", alpha=0.6, label="World Championships")]
+               plt.Rectangle((0, 0), 1, 1, color="tab:orange", alpha=0.6, label="World Championships"),
+               plt.Rectangle((0, 0), 1, 1, color="tab:cyan", alpha=0.55,
+                             label="Beach World Series" + ("" if rules.COUNT_WORLD_SERIES else " (not counted)"))]
     if show_challenge and (ev["category"] == "Challenge").any():
         handles.append(plt.Line2D([], [], color="tab:green", linewidth=3, label="Challenge (counts for ranking)"))
     handles += [plt.Rectangle((0, 0), 1, 1, color="gray", alpha=0.25, label="Ranking cut-off window"),

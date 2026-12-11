@@ -20,6 +20,10 @@ MIN_RANKING_EVENTS = 8         # p3: Worlds 2027 + Beach Pro Tour (Elite, Challe
 # does not say whether every result counts. Paris 2024 kept the best 12. This is
 # a setting, not a stated LA28 rule — change it when FIVB publishes the ranking.
 BEST_N_RESULTS = 12
+# VIS type 3, Beach World Series. The LA28 PDF (p3-4) names Worlds, Elite and
+# Challenge only, so whether type 3 counts is unconfirmed. Default on until FIVB
+# says otherwise. See PLAN.md open questions.
+COUNT_WORLD_SERIES = True
 
 QUALIFICATION_PERIOD = (date(2026, 8, 1), date(2028, 6, 11))     # p2
 CONTINENTAL_QUALIFIERS = (date(2026, 8, 1), date(2026, 11, 15))  # p3, p7

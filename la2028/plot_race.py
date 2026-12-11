@@ -70,6 +70,13 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
                 rotation=90, transform=ax.get_xaxis_transform(), fontsize=8, color="tab:blue",
                 ha="right", va="bottom", alpha=0.9)
     for row in ev:
+        if row["type"] != ranking.vis.TYPE_WORLD_SERIES:
+            continue
+        start = row["start"] or row["end"]
+        ax.axvspan(start, row["end"] + timedelta(days=1), color="tab:cyan", alpha=0.35, zorder=0)
+        ax.text(start, 0.72, "World Series\n" + _label(row["name"]).replace("Beach World Series ", ""),
+                transform=ax.get_xaxis_transform(), fontsize=8, color="tab:cyan", va="top", ha="left")
+    for row in ev:
         if row["type"] != ranking.vis.TYPE_WORLD_CHAMPS:
             continue
         start = row["start"] or row["end"]
