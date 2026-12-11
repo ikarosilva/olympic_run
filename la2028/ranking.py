@@ -2,7 +2,8 @@
 
 The published Olympic Ranking (GetBeachOlympicSelectionRanking) is empty for
 LA28, so this is our own total. Rule text is the 10 July 2026 qualification
-system; page numbers refer to la2028/docs/VBV-LA28-Qualification-System.pdf.
+system; page numbers refer to the IOC PDF (version 10 July 2026):
+https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf
 
 Not modelled, because the PDF leaves them to a later step or to FIVB:
 - the individual 8-event / 6-event athlete eligibility on p2 (only the team

@@ -7,7 +7,7 @@ Copy everything below the line into the agent.
 You are working in the `olympic_run` repo on branch `LA2028`. Read these first:
 
 - `la2028/PLAN.md`: the plan, verified FIVB VIS API requests, rules to implement, open questions with defaults.
-- `la2028/docs/VBV-LA28-Qualification-System.pdf`: official LA28 beach volleyball qualification rules.
+- Official LA28 beach volleyball qualification rules: https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf (local copy, not in git: `.cache/docs/VBV-LA28-Qualification-System.pdf`).
 - `la2028/rules.py`, `la2028/vis.py`, `la2028/plot_timeline.py`: existing code; reuse and extend it.
 - `road2paris.ipynb`: the Paris 2024 version of the ranking-race plot, for visual style only.
 

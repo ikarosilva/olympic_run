@@ -26,7 +26,9 @@ Olympic ranking race for LA28. Results come live from the FIVB VIS web service
 Responses are cached under `la2028/data/cache/` (gitignored). Finished tournaments stay cached;
 unfinished ones are refetched after a few minutes.
 
-- `la2028/docs/VBV-LA28-Qualification-System.pdf`: official qualification system (version 10 July 2026)
+- Official qualification system (IOC/FIVB, version 10 July 2026): https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf
+  Not stored in the repo (IOC copyright). Keep a local copy in `.cache/docs/VBV-LA28-Qualification-System.pdf` (the `.cache/` folder is gitignored):
+  `mkdir -p .cache/docs && curl -L -o .cache/docs/VBV-LA28-Qualification-System.pdf https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf`
 - `la2028/rules.py`: places, NOC cap, dates, and the best-N setting (default 12; the PDF does not say)
 - `la2028/vis.py`: VIS client
 - `la2028/ranking.py`: our own Olympic Ranking from event results (FIVB has not published one for LA28)

@@ -3,7 +3,8 @@
 Goal: one plot per gender showing the race for the 14 Olympic Ranking places for LA28 beach
 volleyball, updated after each event, in the style of the Paris 2024 notebook (`road2paris.ipynb`).
 
-Rules source: `la2028/docs/VBV-LA28-Qualification-System.pdf` (version 10 July 2026).
+Rules source: https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf (version 10 July 2026).
+Not stored in the repo (IOC copyright); keep a local copy in `.cache/docs/VBV-LA28-Qualification-System.pdf`, which is gitignored.
 Rule constants already coded in `la2028/rules.py`.
 
 ## Status (11 Dec 2026)

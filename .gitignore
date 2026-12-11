@@ -8,3 +8,6 @@ __pycache__/
 .env
 .env.*
 la2028/data/cache/
+
+# Local-only reference files (e.g. the IOC rules PDF); never committed
+.cache/
