@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 
 VIS_URL = "https://www.fivb.org/Vis2009/XmlRequest.asmx"
+USER_AGENT = "olympic_run-la28/0.1"
 
 # VIS beach tournament type codes.
 # The March 2024 SDK (BeachTournamentType) stops at 50. 51-54 are live-data values.
@@ -35,9 +36,16 @@ _TYPE_RE = re.compile(r'Type="([^"]+)"')
 _TOURNAMENT_RE = re.compile(r'NoTournament="(\d+)"')
 
 
+def _headers(accept: str | None = None) -> dict:
+    headers = {"User-Agent": USER_AGENT}
+    if accept:
+        headers["Accept"] = accept
+    return headers
+
+
 def request_json(xml_request: str, timeout: int = 30) -> dict:
     r = requests.get(VIS_URL, params={"Request": xml_request},
-                     headers={"Accept": "application/json"}, timeout=timeout)
+                     headers=_headers("application/json"), timeout=timeout)
     r.raise_for_status()
     return r.json()
 
@@ -48,7 +56,8 @@ def request_xml(xml_request: str, timeout: int = 60) -> str:
     GetBeachOlympicSelectionRanking answers NotInJson if Accept is application/json.
     This call sends no Accept header.
     """
-    r = requests.get(VIS_URL, params={"Request": xml_request}, timeout=timeout)
+    r = requests.get(VIS_URL, params={"Request": xml_request},
+                     headers=_headers(), timeout=timeout)
     r.raise_for_status()
     return r.text
 
@@ -182,6 +191,59 @@ def team_list_request(tournament_no: int) -> str:
             'Fields="No Name Rank EarnedPointsTeam NoPlayer1 NoPlayer2 FederationCode '
             'IsInMainDraw IsInQualification">'
             f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
+
+
+def match_list_request(tournament_no: int) -> str:
+    return ('<Request Type="GetBeachMatchList" '
+            'Fields="No NoInTournament NoTournament NoTeamA NoTeamB TeamAName TeamBName '
+            'PointsTeamA PointsTeamB MatchPointsA MatchPointsB Winner RoundName RoundPhase '
+            'Status UtcDate UtcTime Court NoPool">'
+            f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
+
+
+def match_list(tournament_no: int, *, finished: bool = False) -> list[dict]:
+    """Matches in one tournament. A finished event is cached permanently."""
+    req = match_list_request(tournament_no)
+
+    def permanent_if(payload: dict) -> bool:
+        rows = [row for row in _as_list(payload.get("data")) if isinstance(row, dict)]
+        if not rows:
+            return False
+        return finished and all(row.get("status") in (12, 13, 14, 15, "12", "13", "14", "15")
+                                for row in rows)
+
+    payload = cached_json(req, permanent_if=permanent_if)
+    return _as_list(payload.get("data"))
+
+
+STAT_FIELDS = (
+    "NoItem ItemType NoMatch NoTournament SpikeTotal SpikePoint SpikeFault SpikeContinue "
+    "BlockTotal BlockPoint BlockFault BlockContinue ServeTotal ServePoint ServeFault ServeContinue "
+    "ReceptionTotal ReceptionFault ReceptionContinue DigTotal DigExcellent DigFault DigContinue "
+    "SetTotal SetFault SetContinue PointTotal AttemptTotal FaultTotal NbRallies NbMatches NbSets"
+)
+
+
+def statistic_request(tournament_no: int) -> str:
+    return ('<Request Type="GetBeachStatisticList" SumBy="Match" '
+            f'Fields="{STAT_FIELDS}">'
+            f'<Filter NoTournaments="{int(tournament_no)}"/></Request>')
+
+
+def statistics(tournament_no: int, *, finished: bool = False) -> list[dict]:
+    """Per-player match stats for one tournament.
+
+    An HTTP error is raised and nothing is cached. An empty string in a field
+    means the value is missing, and is kept as an empty string rather than 0.
+    """
+    req = statistic_request(tournament_no)
+
+    def permanent_if(payload: dict) -> bool:
+        rows = [row for row in _as_list(payload.get("data")) if isinstance(row, dict)]
+        return finished and any(row.get("itemType") in (30, "30") for row in rows)
+
+    payload = cached_json(req, permanent_if=permanent_if)
+    return _as_list(payload.get("data"))
 
 
 def team_results(tournament_no: int, *, finished: bool = False) -> list[dict]:
