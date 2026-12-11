@@ -90,6 +90,45 @@ drop the header for those). Public but undocumented: cache responses and keep re
    stays are still type 51, and the published 2027 calendar has no Challenge events.
    [COUNT_WORLD_SERIES, default True, so Dubai counts until FIVB says otherwise]
 
+## Deployment (TODO: decided 11 Dec 2026, not started)
+
+Decision: publish the plots on GitHub Pages, updated automatically by a scheduled
+GitHub Actions workflow. Making anything public is decided later; until then
+nothing is published.
+
+Facts to keep in mind:
+- A Pages site is public to anyone with the link, even when built from a private
+  repo (only GitHub Enterprise can restrict access). Turning Pages on = plots public.
+- Pages from a private repo needs a paid GitHub plan; on the free plan the repo
+  itself must be public.
+- Scheduled workflows run in UTC and can start late when GitHub is busy (fine for daily).
+- Private repos have a monthly Actions-minutes allowance; a 1-2 minute daily run should fit.
+- In public repos, GitHub disables scheduled workflows after 60 days without repo
+  activity (check the current GitHub docs on whether workflow runs count).
+- Use the "GitHub Actions" Pages source (upload the built site as an artifact), so
+  generated images are not committed every day.
+
+Steps:
+- [ ] Finish the open ranking work first (overlap-aware on-track count, auto-mode
+      switch) and wait for the first counting results (Itapema, 13 Dec 2026).
+- [ ] `la2028/build_site.py`: build `site/` from scratch each run (gitignored), copying
+      files by an explicit allowlist only (race plots, timeline, projections.csv,
+      index.html). Plain HTML + inline CSS, no JavaScript, no external fonts or trackers.
+      Page says "unofficial", "Source: FIVB VIS", shows last-updated time (UTC),
+      mode per gender, plots, top-20 table per gender, short "How this works",
+      link to the official IOC qualification PDF.
+- [ ] Preview the page locally.
+- [ ] `.github/workflows/publish.yml`: daily schedule + manual "run now" trigger;
+      runs `update.py` and `build_site.py`, caches VIS responses between runs,
+      deploys `site/` to Pages. Keep the schedule disabled until going public.
+- [ ] Decide: make the repo public (free) or keep it private on a paid plan.
+- [ ] If public: publish from a fresh single commit with no history (removes the
+      Gmail author address and the old IOC PDF commit), with the git email set to
+      the GitHub noreply address.
+- [ ] Turn on Pages (source: GitHub Actions), enable the schedule, check the first run.
+- [ ] Optional: send the audience the link (Cursor's existing email setup can
+      announce updates).
+
 ## References
 
 Official FIVB VIS documentation (field names, enums; where it disagrees with live data, trust live data):
