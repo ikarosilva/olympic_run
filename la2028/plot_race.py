@@ -80,10 +80,11 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
         label = " + ".join(_label(row["name"]) for row in grp)
         live = start is not None and start <= today <= end
         ax.axvline(end, color="tab:blue", linestyle="-" if live else ":", linewidth=2, alpha=0.45, zorder=0)
-        # Labels sit low and grow upward, same idea as plot_timeline.py, so they miss the title.
-        ax.text(end, 0.02 + 0.12 * (i % 3), label + (" (this week)" if live else ""),
+        # A live label sits to the right of the event, as on the timeline, so it misses the today line.
+        ax.text(end + timedelta(days=4 if live else 0), 0.02 + 0.12 * (i % 3),
+                label + (" (this week)" if live else ""),
                 rotation=90, transform=ax.get_xaxis_transform(), fontsize=8, color="tab:blue",
-                ha="right", va="bottom", alpha=0.9)
+                ha="left" if live else "right", va="bottom", alpha=0.9)
     for row in ev:
         if row["type"] != ranking.vis.TYPE_WORLD_SERIES:
             continue
@@ -115,17 +116,31 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
                 transform=ax.get_xaxis_transform(), fontsize=8, color="0.45")
 
 
-def _style(status: str, single_point: bool) -> dict:
+def _off_track(row: dict) -> bool:
+    flag = row.get("on_track_for_min")
+    if flag is None or (isinstance(flag, float) and pd.isna(flag)):
+        return False
+    return not bool(flag)
+
+
+def _style(status: str, single_point: bool, *, faded: bool = False) -> dict:
     # Solid = a projected ranking place. Dashed = over the NOC cap.
     # A star = the team, or an athlete on it, already has a place by another route.
-    # Faded = under the 8-event minimum (PDF p3).
+    # Faded = under the 8-event minimum in strict mode (PDF p3), or unable to
+    # reach it before the cut-off in provisional mode.
     return {
         "linestyle": "--" if status == "noc_cap" else "-",
-        "alpha": 0.28 if status == "ineligible" else 0.95,
+        "alpha": 0.28 if faded or status == "ineligible" else 0.95,
         "linewidth": 3.0 if status == "qualifier" else 1.8,
         "marker": "*" if status == "qualified_other" else ("o" if single_point else None),
         "markersize": 14 if status == "qualified_other" else 7,
     }
+
+
+def _end_label(row: dict) -> str:
+    needed = int(row["min_events"]) if row.get("min_events") else rules.MIN_RANKING_EVENTS
+    return (f"{row['team_name']} ({row['noc']}) {int(row['points']):,} pts, "
+            f"{int(row['n_events'])}/{needed} events")
 
 
 def _team_label(row: dict) -> str:
@@ -200,8 +215,13 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         if not xs:
             continue
         ys_all.extend(ys)
-        style = _style(row["status"], single)
-        ax.plot(xs, ys, color=cmap(i % 20), label=_team_label(row), zorder=3, **style)
+        faded = projection.mode == "provisional" and _off_track(row)
+        style = _style(row["status"], single, faded=faded)
+        colour = cmap(i % 20)
+        ax.plot(xs, ys, color=colour, label=_team_label(row), zorder=3, **style)
+        ax.annotate(_end_label(row), xy=(xs[-1], ys[-1]), xytext=(6, 0),
+                    textcoords="offset points", fontsize=7, color=colour, va="center",
+                    ha="left", annotation_clip=False)
 
     on_court = [team for team in (playing or []) if team.get("gender") == gender]
     drawn = {row["team_key"] for row in show}
@@ -210,16 +230,15 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         event_names = ", ".join(_label(name) for name in dict.fromkeys(team["event"] for team in fresh))
         ax.plot([today], [0], marker="o", color="tab:blue", markersize=9, linestyle="None",
                 label=f"playing now ({event_names})", zorder=4)
-    if on_court:
-        ax.text(0.985, 0.02, _roster_text(on_court), transform=ax.transAxes,
-                ha="right", va="bottom", fontsize=6.5, family="monospace",
-                bbox=dict(boxstyle="round", facecolor="white", edgecolor="tab:blue", alpha=0.94))
 
+    provisional = projection.mode == "provisional"
     if projection.cut_points is not None:
         note = " (tie — drawing of lots, PDF p4)" if projection.unbroken_tie else ""
-        ax.axhline(projection.cut_points, color="black", linewidth=2, zorder=2)
+        cut_name = "provisional cut" if provisional else "Projected cut"
+        ax.axhline(projection.cut_points, color="black", linewidth=2, zorder=2,
+                   linestyle="--" if provisional else "-")
         ax.text(x0 + timedelta(days=6), projection.cut_points,
-                f"  Projected cut  {projection.cut_points}{note}", va="bottom", ha="left", fontsize=11)
+                f"  {cut_name}  {projection.cut_points}{note}", va="bottom", ha="left", fontsize=11)
     elif show:
         ax.text(0.5, 0.08, f"No cut line yet: fewer than {projection.places} teams clear the rules",
                 transform=ax.transAxes, ha="center", fontsize=11, color="0.3")
@@ -262,17 +281,35 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         cutoff_note = " Events on or after 29 Feb 2028 are left out until FIVB sets the cut-off day."
     # Drawn in the figure margin. A 3-line axes title sat on top of the "today" line.
     fig.text(0.012, 0.985, f"LA28 Olympic ranking race — {gender_name}", fontsize=15, va="top")
-    fig.text(0.012, 0.945,
+    subtitle_y = 0.945
+    top = 0.88
+    if provisional:
+        fig.text(0.012, 0.948,
+                 "PROVISIONAL: 8-event minimum not yet reachable; ranked on points only",
+                 fontsize=11, color="darkred", va="top", fontweight="bold")
+        subtitle_y = 0.910
+        top = 0.84
+    faded = ("Faded = cannot reach 8 events before the cut-off."
+             if provisional else f"Faded = under {rules.MIN_RANKING_EVENTS} events.")
+    fig.text(0.012, subtitle_y,
              f"As of {today:%d %b %Y}.  Solid = projected top {projection.places}.  "
-             f"Dashed = NOC cap.  Star = already qualified.  Faded = under {rules.MIN_RANKING_EVENTS} events.",
+             f"Dashed = NOC cap.  Star = already qualified.  {faded}",
              fontsize=9.5, va="top")
-    fig.text(0.012, 0.912, f"Best {best_n} results ({assumed}).{cutoff_note}", fontsize=9.5, va="top")
+    fig.text(0.012, subtitle_y - 0.033, f"Best {best_n} results ({assumed}).{cutoff_note}",
+             fontsize=9.5, va="top")
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
     named = [f"{q.team_name} ({q.noc})" for q in quotas if q.gender == gender and q.awarded_on <= today]
     named.append(f"{rules.HOST_NOC} host place")
-    fig.text(0.01, 0.01, "Already qualified, outside this race: " + "; ".join(named), fontsize=8, color="0.25")
-    fig.tight_layout(rect=(0, 0.045, 1, 0.88))
+    # The roster sits in the bottom margin, outside the axes, so it cannot cover events.
+    roster_h = 0.02 + 0.012 * max((len(on_court) + 1) // 2, 0)
+    bottom = 0.045 + (roster_h + 0.02 if on_court else 0)
+    fig.text(0.01, 0.012, "Already qualified, outside this race: " + "; ".join(named),
+             fontsize=8, color="0.25", va="bottom")
+    if on_court:
+        fig.text(0.012, 0.032, _roster_text(on_court), fontsize=6.5, family="monospace", va="bottom",
+                 bbox=dict(boxstyle="round", facecolor="white", edgecolor="tab:blue", alpha=0.94))
+    fig.tight_layout(rect=(0, bottom, 1, top))
     return fig
 
 

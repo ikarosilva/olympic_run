@@ -65,8 +65,8 @@ def test_cut_line_and_styles_come_from_the_rules():
     short = [_row(7, 8, "Short", "GER", 50, gender="W")]
     quota = ranking.Quota("M", frozenset((10, 11)), "SWE", "continental",
                           date(2026, 8, 16), "Champs", "EuroBeachVolley")
-    table = ranking.standings(pd.DataFrame(rows), today, min_events=1)
-    proj = ranking.project(table, [quota], gender="M", as_of=today, places=2)
+    table = ranking.standings(pd.DataFrame(rows), today, min_events=1, min_events_mode="strict")
+    proj = ranking.project(table, [quota], gender="M", as_of=today, places=2, min_events_mode="strict")
     fig = plot_race.plot_gender(
         gender="M", gender_name="men", results=pd.DataFrame(rows), projection=proj,
         events=pd.DataFrame(), quotas=[quota], today=today, best_n=12, show_challenge=False,
@@ -87,6 +87,29 @@ def test_cut_line_and_styles_come_from_the_rules():
     )
     faded_line = next(line for line in fig2.axes[0].lines if "8 events" in (line.get_label() or ""))
     assert faded_line.get_alpha() < 0.5
+
+
+def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight():
+    today = date(2026, 12, 11)
+    rows = [_row(1, 2, "Kraft/Cheng", "USA", 1840)]
+    calendar = pd.DataFrame([{
+        "no": 2, "type": 51, "gender": "W", "end": date(2026, 12, 20), "name": "Later",
+    }])
+    table = ranking.standings(pd.DataFrame(rows), today, calendar=calendar, min_events_mode="provisional")
+    assert bool(table.iloc[0]["on_track_for_min"]) is False
+    proj = ranking.project(table, [], gender="W", as_of=today, places=1, min_events_mode="provisional")
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=pd.DataFrame(rows), projection=proj,
+        events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
+    )
+    text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
+    assert "PROVISIONAL: 8-event minimum not yet reachable; ranked on points only" in text
+    assert "provisional cut" in text
+    assert "Kraft/Cheng (USA) 1,840 pts, 1/8 events" in text
+    cut = next(line for line in fig.axes[0].lines if line.get_linestyle() == "--" and line.get_ydata() is not None)
+    assert cut.get_linestyle() == "--"
+    team = next(line for line in fig.axes[0].lines if "Kraft/Cheng" in (line.get_label() or ""))
+    assert team.get_alpha() < 0.5
 
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):
