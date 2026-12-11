@@ -25,6 +25,9 @@ COUNT_FIELDS = [
     "pointTotal", "attemptTotal", "faultTotal",
     "nbRallies", "nbMatches", "nbSets",
 ]
+# Scouted action counts. nbRallies is not a usable rally count, and nbMatches /
+# nbSets are match size, not a sign that the match was scouted.
+SCOUT_FIELDS = [name for name in COUNT_FIELDS if not name.startswith("nb")]
 
 # total field, then the parts that should add up to it. Checked only when every
 # part is present. Dig has no "point" field; DigExcellent is the positive one.
@@ -96,13 +99,38 @@ def player_table(stat_rows: list[dict], teams: list[dict]) -> pd.DataFrame:
         for field in COUNT_FIELDS:
             rec[field] = _number(raw.get(field))
         rows.append(rec)
-    columns = ["tournament_no", "match_no", "team_no", "player_id", *COUNT_FIELDS]
-    return pd.DataFrame(rows, columns=columns)
+    columns = ["tournament_no", "match_no", "team_no", "player_id", "stats_available", *COUNT_FIELDS]
+    frame = pd.DataFrame(rows, columns=[c for c in columns if c != "stats_available"])
+    return mark_unscouted(frame)
+
+
+def mark_unscouted(players: pd.DataFrame) -> pd.DataFrame:
+    """All-zero scout rows mean the match was not scouted. Store those as missing.
+
+    A single non-zero counting field keeps the match, including real zeros in
+    the other fields.
+    """
+    if players is None or players.empty:
+        out = players.copy() if players is not None else pd.DataFrame()
+        if "stats_available" not in getattr(out, "columns", []):
+            out["stats_available"] = pd.Series(dtype=bool)
+        return out
+    out = players.copy()
+    out["stats_available"] = True
+    for match_no, grp in out.groupby("match_no"):
+        values = grp[SCOUT_FIELDS]
+        if (values.fillna(0) != 0).any().any():
+            continue
+        out.loc[grp.index, "stats_available"] = False
+        for field in SCOUT_FIELDS:
+            out.loc[grp.index, field] = pd.NA
+    return out
 
 
 def team_table(players: pd.DataFrame) -> pd.DataFrame:
     """Sum of the two players on a team in a match. A missing part stays missing."""
-    columns = ["tournament_no", "match_no", "team_no", "player1", "player2", *COUNT_FIELDS]
+    columns = ["tournament_no", "match_no", "team_no", "player1", "player2",
+               "stats_available", *COUNT_FIELDS]
     if players is None or players.empty:
         return pd.DataFrame(columns=columns)
     rows = []
@@ -116,7 +144,11 @@ def team_table(players: pd.DataFrame) -> pd.DataFrame:
             "player1": ids[0] if ids else None,
             "player2": ids[1] if len(ids) > 1 else None,
         }
-        both = len(grp) == 2
+        available = True
+        if "stats_available" in grp.columns:
+            available = bool(grp["stats_available"].fillna(False).all()) and bool(grp["stats_available"].iloc[0])
+        rec["stats_available"] = available
+        both = len(grp) == 2 and available
         for field in COUNT_FIELDS:
             if not both or grp[field].isna().any():
                 rec[field] = None
@@ -134,7 +166,7 @@ def identity_failures(players: pd.DataFrame) -> list[dict]:
     for row in players.to_dict("records"):
         for total, parts in IDENTITIES:
             values = [row.get(total), *[row.get(part) for part in parts]]
-            if any(_missing(value) for value in values):
+            if row.get("stats_available") is False or any(_missing(value) for value in values):
                 continue
             if int(values[0]) != sum(int(value) for value in values[1:]):
                 failures.append({
@@ -149,27 +181,46 @@ def identity_failures(players: pd.DataFrame) -> list[dict]:
 
 
 def coverage(matches: list[dict], players: pd.DataFrame) -> dict:
-    """Share of match-list matches that have at least one player stat row."""
+    """Matches whose scout rows are real. All-zero rows count as missing."""
     ids = set()
     for match in matches:
         try:
             ids.add(int(match.get("no")))
         except (TypeError, ValueError):
             continue
-    if players is None or players.empty:
-        with_stats = set()
-    else:
-        with_stats = set(int(v) for v in players["match_no"])
-    have = len(ids & with_stats)
-    return {"matches": len(ids), "with_stats": have}
+    with_stats = set()
+    if players is not None and not players.empty:
+        usable = players
+        if "stats_available" in players.columns:
+            usable = players[players["stats_available"].fillna(False).astype(bool)]
+        with_stats = set(int(v) for v in usable["match_no"])
+    return {"matches": len(ids), "with_stats": len(ids & with_stats)}
 
 
-def save_tournament(tournament_no: int, *, finished: bool, root: Path | None = None) -> dict:
+def stats_skipped(event_type) -> bool:
+    """Futures (VIS type 53) are not scouted. Do not fetch or store them."""
+    try:
+        return int(event_type) == vis.TYPE_FUTURES
+    except (TypeError, ValueError):
+        return False
+
+
+def save_tournament(tournament_no: int, *, finished: bool, root: Path | None = None,
+                    event_type: int | None = None) -> dict:
     """Fetch one tournament and write the two CSVs. Raises if VIS returns nothing usable.
 
-    Does not write a file of zeros when the request fails.
+    Does not write a file of zeros when the request fails. Futures are skipped
+    and nothing is written for them.
     """
     root = root or STATS_DIR
+    if stats_skipped(event_type):
+        return {
+            "tournament_no": int(tournament_no),
+            "skipped": "futures",
+            "players": 0,
+            "coverage": {"matches": 0, "with_stats": 0},
+            "failures": [],
+        }
     stat_rows = vis.statistics(int(tournament_no), finished=finished)
     if not any(row.get("itemType") in (30, "30") for row in stat_rows):
         raise RuntimeError(f"no player statistics for tournament {tournament_no}")

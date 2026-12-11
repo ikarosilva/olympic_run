@@ -136,13 +136,16 @@ def _refresh_match_data(events, today: date) -> None:
                 continue
         finished = end < today
         try:
-            report = stats.save_tournament(int(event.no), finished=finished)
+            report = stats.save_tournament(int(event.no), finished=finished, event_type=int(event.type))
         except Exception as exc:
             print(f"stats {event.gender} {event.no}: {type(exc).__name__}: {exc}")
         else:
-            cov = report["coverage"]
-            print(f"stats {event.gender} {event.no}: {cov['with_stats']}/{cov['matches']} matches, "
-                  f"identity failures {len(report['failures'])}")
+            if report.get("skipped"):
+                print(f"stats {event.gender} {event.no}: skipped ({report['skipped']})")
+            else:
+                cov = report["coverage"]
+                print(f"stats {event.gender} {event.no}: {cov['with_stats']}/{cov['matches']} matches, "
+                      f"identity failures {len(report['failures'])}")
         try:
             matches = vis.match_list(int(event.no), finished=finished)
             path = weather.save_tournament_weather(int(event.no), matches, today, venues)

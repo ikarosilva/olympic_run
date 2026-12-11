@@ -62,6 +62,39 @@ def test_identity_check_flags_a_bad_total():
     assert "pointTotal" not in checks
 
 
+def _zero_row(player, match):
+    fields = {name: 0 for name in stats.SCOUT_FIELDS}
+    return _player(player, match, **fields)
+
+
+def test_all_zero_match_is_stored_as_missing():
+    rows = [_zero_row(1, 7), _zero_row(2, 7)]
+    frame = stats.player_table(rows, _teams())
+    assert bool(frame["stats_available"].iloc[0]) is False
+    assert pd.isna(frame["spikeTotal"].iloc[0])
+    assert pd.isna(frame["pointTotal"].iloc[0])
+
+
+def test_a_non_zero_field_keeps_the_match():
+    blank = _zero_row(1, 7)
+    blank["spikePoint"] = 1
+    blank["spikeTotal"] = 1
+    other = _zero_row(2, 7)
+    frame = stats.player_table([blank, other], _teams())
+    assert bool(frame["stats_available"].all()) is True
+    assert int(frame.loc[frame["player_id"] == 1, "spikePoint"].iloc[0]) == 1
+    assert int(frame.loc[frame["player_id"] == 2, "blockTotal"].iloc[0]) == 0
+
+
+def test_futures_are_not_fetched(monkeypatch, tmp_path):
+    def fail(*args, **kwargs):
+        raise AssertionError("Futures stats must not be requested")
+    monkeypatch.setattr(stats.vis, "statistics", fail)
+    report = stats.save_tournament(8940, finished=True, root=tmp_path, event_type=53)
+    assert report["skipped"] == "futures"
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_coverage_counts_matches_that_have_a_player_row():
     matches = [{"no": 1}, {"no": 2}, {"no": 3}]
     players = stats.player_table([
