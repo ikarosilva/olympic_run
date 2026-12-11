@@ -490,6 +490,11 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
         mask = mask | df["best_one"].fillna(False).astype(bool)
     df = df[mask]
     df = df[(df["date"] >= rs.window_start) & (df["date"] < cutoff) & (df["date"] <= as_of)]
+    # Estimated points are a display aid. From the cut-off onward only official
+    # results count, which is also when auto mode becomes strict.
+    if "estimated" in df.columns and as_of >= cutoff:
+        keep = ~df["estimated"].map(lambda value: bool(value) if pd.notna(value) else False)
+        df = df.loc[keep]
     if df.empty:
         return pd.DataFrame(columns=columns)
 
