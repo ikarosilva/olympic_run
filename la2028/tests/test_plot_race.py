@@ -1,0 +1,77 @@
+"""The race figure has to draw with no events and has to use the computed cut."""
+from datetime import date, timedelta
+
+import pandas as pd
+
+import plot_race
+import ranking
+
+START = date(2026, 11, 1)
+
+
+def _row(p1, p2, name, noc, points, gender="W"):
+    return ranking.result_row(
+        on=START, tournament="Elite", tournament_no=1, gender=gender, event_type=51,
+        name=name, noc=noc, rank=1, points=points, player_a=p1, player_b=p2,
+    )
+
+
+def _events():
+    return pd.DataFrame([{
+        "no": 1, "code": "WTEST", "name": "Beach Elite Itapema", "type": 51,
+        "gender": "W", "start": date(2026, 12, 10), "end": date(2026, 12, 13),
+        "country": "BR", "status": 6,
+    }])
+
+
+def test_empty_race_saves(tmp_path):
+    today = date(2026, 12, 11)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=True,
+    )
+    out = tmp_path / "race_women.png"
+    fig.savefig(out, dpi=80)
+    assert out.stat().st_size > 1000
+    text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
+    assert "No finished counting events" in text
+    assert "Itapema" in text
+
+
+def test_cut_line_and_styles_come_from_the_rules():
+    today = START + timedelta(days=30)
+    rows = [
+        _row(1, 2, "US1", "USA", 300, gender="M"),
+        _row(3, 4, "US2", "USA", 200, gender="M"),
+        _row(10, 11, "Champs", "SWE", 500, gender="M"),
+        _row(5, 6, "Other", "BRA", 100, gender="M"),
+    ]
+    # One event is below the 8-event minimum, so add a team that stays ineligible
+    # on the default rule, and qualify the others by lowering the minimum.
+    short = [_row(7, 8, "Short", "GER", 50, gender="W")]
+    quota = ranking.Quota("M", frozenset((10, 11)), "SWE", "continental",
+                          date(2026, 8, 16), "Champs", "EuroBeachVolley")
+    table = ranking.standings(pd.DataFrame(rows), today, min_events=1)
+    proj = ranking.project(table, [quota], gender="M", as_of=today, places=2)
+    fig = plot_race.plot_gender(
+        gender="M", gender_name="men", results=pd.DataFrame(rows), projection=proj,
+        events=pd.DataFrame(), quotas=[quota], today=today, best_n=12, show_challenge=False,
+    )
+    text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
+    assert f"Projected cut  {proj.cut_points}" in text
+    styles = {line.get_label(): line for line in fig.axes[0].lines if line.get_label() and not line.get_label().startswith("_")}
+    dashed = next(line for label, line in styles.items() if "NOC cap" in label)
+    starred = next(line for label, line in styles.items() if "(qualified)" in label)
+    assert dashed.get_linestyle() == "--"
+    assert starred.get_marker() == "*"
+
+    faded_table = ranking.standings(pd.DataFrame(short), today)  # default: 8 events
+    faded = ranking.project(faded_table, [], gender="W", as_of=today)
+    fig2 = plot_race.plot_gender(
+        gender="W", gender_name="women", results=pd.DataFrame(short), projection=faded,
+        events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
+    )
+    faded_line = next(line for line in fig2.axes[0].lines if "8 events" in (line.get_label() or ""))
+    assert faded_line.get_alpha() < 0.5

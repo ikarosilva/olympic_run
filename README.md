@@ -21,18 +21,27 @@ Data is public ranking information. Notebook path expects `Paris2024.csv` in thi
 
 ## LA 2028 (branch `LA2028`)
 
-Work in progress for the LA28 Olympic race. Data comes live from the FIVB VIS web service
+Olympic ranking race for LA28. Results come live from the FIVB VIS web service
 (`www.fivb.org/Vis2009/XmlRequest.asmx`, the source behind fivb.com rankings; public but undocumented).
+Responses are cached under `la2028/data/cache/` (gitignored). Finished tournaments stay cached;
+unfinished ones are refetched after a few minutes.
 
 - `la2028/docs/VBV-LA28-Qualification-System.pdf`: official qualification system (version 10 July 2026)
-- `la2028/rules.py`: rule constants taken from that PDF (places, NOC cap, key dates)
-- `la2028/vis.py`: minimal VIS client
-- `la2028/plot_timeline.py`: timeline from today to the Games with Beach Elite, World Championships,
-  ranking cut-off window, Olympic Q-Series and the Games
+- `la2028/rules.py`: places, NOC cap, dates, and the best-N setting (default 12; the PDF does not say)
+- `la2028/vis.py`: VIS client
+- `la2028/ranking.py`: our own Olympic Ranking from event results (FIVB has not published one for LA28)
+- `la2028/data/continental_champions.csv`: 2026 continental winners verified from VIS and the linked reports
+- `la2028/plot_timeline.py`: timeline from today to the Games
+- `la2028/plot_race.py`: ranking race, one figure per gender
 
 ```bash
-python la2028/plot_timeline.py            # writes la2028/data/calendar_<date>.csv and la2028/output/timeline_<date>.png
+python la2028/plot_timeline.py            # la2028/output/timeline_<date>.png
+python la2028/plot_race.py                # la2028/output/race_men_<date>.png and race_women_<date>.png
+python la2028/plot_race.py --today 2026-12-11 --best-n 12 --cutoff 2028-02-29
+pytest la2028/tests
 ```
 
-Key format changes vs Paris 2024 (per gender, 24 teams): 5 continental champions (2026), 1 world champion (2027),
-14 from the Olympic Ranking (cut-off 29 Feb - 31 Mar 2028, TBC), 3 Olympic Q-Series winners (May-June 2028), 1 host.
+Per gender, 24 teams: 5 continental champions (2026), 1 world champion (2027),
+14 from the Olympic Ranking (cut-off somewhere in 29 Feb–31 Mar 2028, TBC), 3 Olympic Q-Series winners (May–June 2028), 1 host.
+The race plot's cut line is the points of the last team those rules would qualify. Until a counting event
+has finished (the first is Beach Elite Itapema, 10–13 Dec 2026) the figures have no team lines.
