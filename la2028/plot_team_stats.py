@@ -8,9 +8,7 @@ la2028/output/team_stats_event_<date>.png and team_stats_season_<date>.png.
 
 Attack efficiency is (SpikePoint - SpikeFault) / SpikeTotal.
 Serve error rate is ServeFault / ServeTotal.
-Points per NbRallies uses the VIS field as stored. On the events checked so
-far that field is far too large for the rallies in a 2- or 3-set match, so the
-ratio is not a rally rate.
+NbRallies is not used. On the events checked it is not a plausible rally count.
 """
 from __future__ import annotations
 
@@ -38,7 +36,9 @@ def load_teams(root: Path | None = None) -> pd.DataFrame:
         frame = pd.read_csv(path)
         if frame.empty or "spikeTotal" not in frame.columns:
             continue
-        if frame["spikeTotal"].fillna(0).sum() == 0:
+        if "stats_available" in frame.columns:
+            frame = frame[frame["stats_available"].fillna(False).astype(bool)]
+        if frame.empty or frame["spikeTotal"].fillna(0).sum() == 0:
             continue
         frames.append(frame)
     if not frames:
@@ -50,10 +50,8 @@ def _rates(frame: pd.DataFrame) -> pd.DataFrame:
     out = frame.copy()
     spike = out["spikeTotal"]
     serve = out["serveTotal"]
-    rallies = out["nbRallies"]
     out["attack_eff"] = (out["spikePoint"] - out["spikeFault"]) / spike.where(spike > 0)
     out["serve_error"] = out["serveFault"] / serve.where(serve > 0)
-    out["points_per_nbrallies"] = out["pointTotal"] / rallies.where(rallies > 0)
     return out
 
 
@@ -62,7 +60,6 @@ def _team_means(frame: pd.DataFrame) -> pd.DataFrame:
     grouped = rates.groupby("team_no", as_index=False).agg(
         attack_eff=("attack_eff", "mean"),
         serve_error=("serve_error", "mean"),
-        points_per_nbrallies=("points_per_nbrallies", "mean"),
         event_points=("event_points", "max"),
         matches=("match_no", "nunique"),
     )
@@ -91,10 +88,10 @@ def plot_season(frame: pd.DataFrame, path: Path) -> None:
     axes[0].scatter(scored["event_points"], scored["attack_eff"], alpha=0.75)
     axes[0].set_xlabel("Event points (EarnedPointsTeam)")
     axes[0].set_ylabel("Attack efficiency")
-    axes[1].scatter(scored["event_points"], scored["points_per_nbrallies"], alpha=0.75, color="tab:green")
+    axes[1].scatter(scored["event_points"], scored["serve_error"], alpha=0.75, color="tab:orange")
     axes[1].set_xlabel("Event points (EarnedPointsTeam)")
-    axes[1].set_ylabel("PointTotal / NbRallies")
-    fig.suptitle("Season team means. NbRallies is not a plausible per-match rally count.")
+    axes[1].set_ylabel("Serve error rate")
+    fig.suptitle("Season team means")
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=120)
