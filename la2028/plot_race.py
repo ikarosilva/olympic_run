@@ -64,7 +64,8 @@ def _events(events: pd.DataFrame, gender: str) -> list[dict]:
     return rows
 
 
-def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_challenge: bool) -> None:
+def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_challenge: bool,
+                   published_through: date | None) -> None:
     ev = _events(events, gender)
     if not ev:
         return
@@ -108,8 +109,8 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
             end = row["end"]
             ax.plot([end, end], [0, 0.025], color="tab:green", linewidth=3,
                     transform=ax.get_xaxis_transform(), clip_on=False, zorder=0)
-    last = max(row["end"] for row in ev)
-    if last < rules.RANKING_CUTOFF_WINDOW[0]:
+    last = published_through
+    if last is not None and last < rules.RANKING_CUTOFF_WINDOW[0]:
         ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
                    hatch="//", edgecolor="0.85", linewidth=0, zorder=0)
         ax.text(last + timedelta(days=8), 0.78, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
@@ -186,7 +187,8 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
                color="0.5", alpha=0.15, zorder=0)
     ax.text(rules.RANKING_CUTOFF_WINDOW[0], 0.99, "Olympic Ranking\ncut-off window (TBC)",
             transform=ax.get_xaxis_transform(), fontsize=9, color="0.35", va="top")
-    _draw_calendar(ax, events, gender, today, show_challenge)
+    published_through = ranking.last_published_counting_end(events)
+    _draw_calendar(ax, events, gender, today, show_challenge, published_through)
 
     table = projection.table
     show = []

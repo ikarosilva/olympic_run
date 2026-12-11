@@ -13,6 +13,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import ranking
 import rules
 import vis
 
@@ -91,9 +92,9 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
             ax.plot([r.end, r.end], [0, 0.03], color="tab:green", linewidth=3,
                     transform=ax.get_xaxis_transform())
 
-    # Where the published FIVB calendar stops
-    last = ev["end"].max()
-    if pd.notna(last) and last < rules.RANKING_CUTOFF_WINDOW[0]:
+    # Same date the race plot uses: last published counting event, not youth or national events.
+    last = ranking.last_published_counting_end(ev)
+    if last is not None and last < rules.RANKING_CUTOFF_WINDOW[0]:
         ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
                    hatch="//", edgecolor="lightgray", linewidth=0)
         ax.text(last + timedelta(days=10), 0.75, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",

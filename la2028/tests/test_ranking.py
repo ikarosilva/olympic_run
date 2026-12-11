@@ -256,6 +256,16 @@ def test_auto_switches_to_strict_at_eight_finished_events():
     assert status[ranking.team_key(3, 4)] == "ineligible"
 
 
+def test_last_published_counting_event_ignores_later_non_counting_events():
+    # U21 worlds (type 13) end 31 Oct 2027. They are not a counting event, so the
+    # calendar note stays on the World Championships.
+    ev = pd.DataFrame([
+        {"type": vis.TYPE_WORLD_CHAMPS, "end": date(2027, 8, 22)},
+        {"type": 13, "end": date(2027, 10, 31)},
+    ])
+    assert ranking.last_published_counting_end(ev) == date(2027, 8, 22)
+
+
 def test_on_track_uses_only_the_published_counting_calendar():
     played = _events(1, 2, "A", "BRA", [100, 100])
     # 4 future elites, plus a futures event and one elite on the cut-off day.
