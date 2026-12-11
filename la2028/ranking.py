@@ -1,0 +1,426 @@
+"""LA28 Olympic Ranking computed from FIVB event results.
+
+The published Olympic Ranking (GetBeachOlympicSelectionRanking) is empty for
+LA28, so this is our own total. Rule text is the 10 July 2026 qualification
+system; page numbers refer to la2028/docs/VBV-LA28-Qualification-System.pdf.
+
+Not modelled, because the PDF leaves them to a later step or to FIVB:
+- the individual 8-event / 6-event athlete eligibility on p2 (only the team
+  minimum of 8 on p3 is applied)
+- an NOC declining a place (p6 reallocation)
+- a drawing of lots when a tie survives every tie-break (p4); that case is flagged
+- Olympic Q-Series places (they are awarded after the ranking cut-off)
+"""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+import rules
+import vis
+
+HERE = Path(__file__).parent
+CONTINENTAL_CSV = HERE / "data" / "continental_champions.csv"
+
+RESULT_COLUMNS = [
+    "date", "tournament", "tournament_no", "gender", "type",
+    "team_key", "team_name", "noc", "rank", "points", "player1", "player2",
+]
+COUNTING_TYPES = (vis.TYPE_WORLD_CHAMPS, vis.TYPE_BEACH_ELITE, vis.TYPE_CHALLENGE)
+
+
+def team_key(player_a, player_b) -> str:
+    """Identity of a pair. Sorted, so the order VIS lists the players does not matter.
+
+    Surnames are not an identity: the Paris feed had two different teams with the
+    same surnames.
+    """
+    a, b = sorted(int(x) for x in (player_a, player_b))
+    return f"{a}-{b}"
+
+
+def _as_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def empty_results() -> pd.DataFrame:
+    return pd.DataFrame(columns=RESULT_COLUMNS)
+
+
+def result_row(*, on: date, tournament: str, tournament_no: int, gender: str,
+               event_type: int, name: str, noc: str, rank, points,
+               player_a, player_b) -> dict:
+    a, b = sorted(int(x) for x in (player_a, player_b))
+    return {
+        "date": _as_date(on),
+        "tournament": tournament,
+        "tournament_no": int(tournament_no),
+        "gender": gender,
+        "type": int(event_type),
+        "team_key": f"{a}-{b}",
+        "team_name": name,
+        "noc": (noc or "").upper(),
+        "rank": None if rank is None or pd.isna(rank) else int(rank),
+        "points": int(points),
+        "player1": a,
+        "player2": b,
+    }
+
+
+def _pick(row: dict, *names):
+    lower = {str(k).lower(): v for k, v in row.items()}
+    for name in names:
+        if name in row and row[name] is not None:
+            return row[name]
+        value = lower.get(name.lower())
+        if value is not None:
+            return value
+    return None
+
+
+def _cancelled(row: dict) -> bool:
+    # Status 10 showed up on events whose name says CANCELLED (Dec 2026 feed).
+    # The code is not in the VIS documentation; the name check is the backstop.
+    status = row.get("status")
+    if status is not None and str(status) not in ("", "None") and int(status) == 10:
+        return True
+    return "CANCEL" in str(row.get("name") or "").upper()
+
+
+def _gender(value) -> str | None:
+    if value in (0, "0", "M"):
+        return "M"
+    if value in (1, "1", "W"):
+        return "W"
+    return None
+
+
+def tournaments_in_window(first: date, last: date) -> pd.DataFrame:
+    """One row per draw (men and women are separate tournaments) between two dates."""
+    raw = vis.tournaments(str(first), str(last))
+    rows = []
+    for row in raw:
+        if _cancelled(row):
+            continue
+        gender = _gender(row.get("gender"))
+        if gender is None or row.get("endDateMainDraw") in (None, ""):
+            continue
+        rows.append({
+            "no": int(row["no"]),
+            "code": row.get("code") or "",
+            "name": row.get("name") or "",
+            "type": int(row["type"]),
+            "gender": gender,
+            "start": _as_date(row["startDateMainDraw"]) if row.get("startDateMainDraw") else None,
+            "end": _as_date(row["endDateMainDraw"]),
+            "country": row.get("countryCode") or "",
+            "status": row.get("status"),
+        })
+    columns = ["no", "code", "name", "type", "gender", "start", "end", "country", "status"]
+    return pd.DataFrame(rows, columns=columns)
+
+
+def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
+                  cutoff: date | None = None) -> pd.DataFrame:
+    """One row per team per finished counting event on or before `today`.
+
+    Counting events are Worlds, Beach Elite and Challenge (PDF p3-4) that end on
+    or after 1 Nov 2026 and before the cut-off. An event whose end date is still
+    today is requested, but its cache entry stays temporary.
+    """
+    cutoff = cutoff or rules.RANKING_CUTOFF
+    if tournaments is None:
+        tournaments = tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
+    if tournaments.empty:
+        return empty_results()
+    rows = []
+    for event in tournaments.itertuples(index=False):
+        if event.type not in COUNTING_TYPES:
+            continue
+        end = _as_date(event.end)
+        if end < rules.RANKING_POINTS_START or end >= cutoff or end > today:
+            continue
+        # End date in the past: freeze the response once points are published.
+        # On the end date itself the draw may still be on court, so refetch later.
+        for team in vis.team_results(event.no, finished=end < today):
+            points = _pick(team, "earnedPointsTeam", "EarnedPointsTeam")
+            p1 = _pick(team, "noPlayer1", "NoPlayer1")
+            p2 = _pick(team, "noPlayer2", "NoPlayer2")
+            if points is None or p1 is None or p2 is None:
+                continue
+            rows.append(result_row(
+                on=end, tournament=event.name, tournament_no=event.no,
+                gender=event.gender, event_type=event.type,
+                name=_pick(team, "name", "Name") or "",
+                noc=_pick(team, "federationCode", "FederationCode") or "",
+                rank=_pick(team, "rank", "Rank"), points=points, player_a=p1, player_b=p2,
+            ))
+    if not rows:
+        return empty_results()
+    return pd.DataFrame(rows, columns=RESULT_COLUMNS)
+
+
+def _tiebreak_key(points: list[int], best_n: int) -> tuple:
+    """PDF p4, best first: total points, number of events, then each result from best down.
+
+    `points` is every counting result in the window. The total is the best `best_n`
+    of them (see rules.BEST_N_RESULTS). The event count is all of them, including
+    results that fell outside the best N.
+    """
+    ordered = tuple(sorted((int(p) for p in points), reverse=True))
+    total = sum(ordered[:best_n])
+    return (total, len(ordered), ordered)
+
+
+def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
+              min_events: int | None = None, cutoff: date | None = None) -> pd.DataFrame:
+    """One row per team, best team first, with points as of `as_of`."""
+    best_n = rules.BEST_N_RESULTS if best_n is None else int(best_n)
+    min_events = rules.MIN_RANKING_EVENTS if min_events is None else int(min_events)
+    cutoff = cutoff or rules.RANKING_CUTOFF
+    if best_n < 1:
+        raise ValueError("best_n must be at least 1")
+    columns = ["team_key", "team_name", "noc", "gender", "points", "n_events",
+               "n_counted", "results_desc", "eligible", "player1", "player2", "tie_key"]
+    if results is None or results.empty:
+        return pd.DataFrame(columns=columns)
+
+    df = results.copy()
+    df["date"] = df["date"].map(_as_date)
+    df = df[df["type"].isin(COUNTING_TYPES)]
+    df = df[(df["date"] >= rules.RANKING_POINTS_START) & (df["date"] < cutoff) & (df["date"] <= as_of)]
+    if df.empty:
+        return pd.DataFrame(columns=columns)
+
+    built = []
+    for (gender, key), grp in df.groupby(["gender", "team_key"], sort=False):
+        grp = grp.sort_values("date")
+        pts = [int(p) for p in grp["points"]]
+        total, n_events, ordered = _tiebreak_key(pts, best_n)
+        last = grp.iloc[-1]
+        built.append({
+            "team_key": key,
+            "team_name": last["team_name"],
+            "noc": last["noc"],
+            "gender": gender,
+            "points": total,
+            "n_events": n_events,
+            "n_counted": min(n_events, best_n),
+            "results_desc": ordered,
+            "eligible": n_events >= min_events,  # PDF p3
+            "player1": int(last["player1"]),
+            "player2": int(last["player2"]),
+            "tie_key": (total, n_events, ordered),
+        })
+    built.sort(key=lambda row: (
+        -row["tie_key"][0],
+        -row["tie_key"][1],
+        tuple(-p for p in row["tie_key"][2]),
+        row["team_key"],
+    ))
+    return pd.DataFrame(built, columns=columns)
+
+
+@dataclass(frozen=True)
+class Quota:
+    gender: str
+    players: frozenset[int]
+    noc: str
+    route: str          # "continental" or "worlds"
+    awarded_on: date
+    team_name: str
+    event: str
+
+
+@dataclass
+class Projection:
+    table: pd.DataFrame
+    qualifiers: pd.DataFrame
+    cut_points: int | None
+    places: int
+    unbroken_tie: bool
+    worlds_reallocated: int
+
+
+def _players(row) -> frozenset[int]:
+    return frozenset((int(row["player1"]), int(row["player2"])))
+
+
+def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
+            as_of: date | None = None, places: int | None = None,
+            max_per_noc: int | None = None, host_noc: str | None = None) -> Projection:
+    """Who would take the Olympic Ranking places as of `as_of`.
+
+    Walk the standings after removing athletes who already have a continental or
+    Worlds place (PDF p3-4), stopping at two teams per NOC (p1). The host place
+    already uses one USA slot, so US teams are racing for a second (p5).
+
+    If the Worlds winner's athletes already have a place, that Worlds quota goes
+    to the next eligible ranking team (PDF p3) and is not one of the 14 ranking
+    places. The cut line is the points of the last ranking place actually filled.
+    """
+    places = rules.PLACES["Olympic Ranking"] if places is None else int(places)
+    max_per_noc = rules.MAX_TEAMS_PER_NOC if max_per_noc is None else int(max_per_noc)
+    host_noc = rules.HOST_NOC if host_noc is None else host_noc
+    as_of = as_of or date.max
+
+    other_players: set[int] = set()
+    noc_counts: Counter = Counter()
+    # The host place is the NOC's, not a named pair (p5). It still uses a slot.
+    if host_noc:
+        noc_counts[host_noc] += rules.PLACES["Host (USA)"]
+
+    pending_worlds = 0
+    for quota in sorted(quotas, key=lambda q: (q.awarded_on, q.route)):
+        if quota.gender != gender or quota.awarded_on > as_of:
+            continue
+        blocked = bool(quota.players & other_players) or noc_counts[quota.noc] >= max_per_noc
+        if blocked:
+            # PDF p3: a Worlds title won by athletes who already have a place
+            # is reallocated to the next eligible team on the Olympic Ranking.
+            if quota.route == "worlds":
+                pending_worlds += 1
+            continue
+        other_players |= set(quota.players)
+        noc_counts[quota.noc] += 1
+
+    ranking_players: set[int] = set()
+    out_rows = []
+    qualifiers = []
+    if table is not None and not table.empty:
+        view = table[table["gender"] == gender] if "gender" in table.columns else table
+        for record in view.to_dict("records"):
+            players = _players(record)
+            note = ""
+            if not record["eligible"]:
+                status, note = "ineligible", "not enough counting events"
+            elif players & other_players:
+                status, note = "qualified_other", "athlete already qualified"
+            elif record["noc"] and noc_counts[record["noc"]] >= max_per_noc:
+                status, note = "noc_cap", "NOC cap"
+            elif players & ranking_players:
+                status, note = "shared_athlete", "athlete already in via the ranking"
+            elif pending_worlds:
+                pending_worlds -= 1
+                status, note = "qualified_other", "Worlds place reallocated from the ranking"
+                other_players |= players
+                if record["noc"]:
+                    noc_counts[record["noc"]] += 1
+            elif len(qualifiers) < places:
+                status = "qualifier"
+                qualifiers.append(record)
+                ranking_players |= players
+                if record["noc"]:
+                    noc_counts[record["noc"]] += 1
+            else:
+                status = "outside"
+            row = dict(record)
+            row["status"] = status
+            row["note"] = note
+            row["place"] = len(qualifiers) if status == "qualifier" else None
+            out_rows.append(row)
+
+    out = pd.DataFrame(out_rows)
+    qualified = out[out["status"] == "qualifier"].copy() if not out.empty else out
+    filled = 0 if qualified is None or qualified.empty else len(qualified)
+    cut = int(qualified.iloc[-1]["points"]) if filled == places else None
+    unbroken = False
+    if cut is not None:
+        last_key = qualified.iloc[-1]["tie_key"]
+        for row in out_rows:
+            if row["status"] == "outside" and row["tie_key"] == last_key:
+                unbroken = True
+                break
+    return Projection(
+        table=out,
+        qualifiers=qualified,
+        cut_points=cut,
+        places=places,
+        unbroken_tie=unbroken,
+        worlds_reallocated=sum(1 for r in out_rows if r["note"].startswith("Worlds place reallocated")),
+    )
+
+
+def load_continental_quotas(path: Path | None = None) -> list[Quota]:
+    """Hand-maintained continental winners. Rows without player ids are ignored."""
+    path = path or CONTINENTAL_CSV
+    if not path.exists():
+        return []
+    df = pd.read_csv(path, dtype=str)
+    if df.empty:
+        return []
+    quotas = []
+    for row in df.to_dict("records"):
+        p1, p2 = row.get("no_player1"), row.get("no_player2")
+        if p1 in (None, "") or p2 in (None, "") or pd.isna(p1) or pd.isna(p2):
+            continue
+        gender = str(row["gender"]).strip().upper()
+        if gender in ("MEN", "MALE"):
+            gender = "M"
+        elif gender in ("WOMEN", "FEMALE"):
+            gender = "W"
+        name = f"{row['player1']}/{row['player2']}"
+        quotas.append(Quota(
+            gender=gender,
+            players=frozenset((int(p1), int(p2))),
+            noc=str(row["noc"]).upper(),
+            route="continental",
+            awarded_on=_as_date(row["date"]) if row.get("date") else date.min,
+            team_name=name,
+            event=str(row.get("event") or ""),
+        ))
+    return quotas
+
+
+def worlds_quotas(results: pd.DataFrame) -> list[Quota]:
+    """Rank 1 at the World Championships, once that event has a published result.
+
+    A tie for first place is left unresolved: the PDF breaks that with a draw,
+    and this code will not pick a winner.
+    """
+    if results is None or results.empty:
+        return []
+    worlds = results[results["type"] == vis.TYPE_WORLD_CHAMPS]
+    quotas = []
+    if worlds.empty:
+        return quotas
+    for (_, _), grp in worlds.groupby(["gender", "tournament_no"], sort=False):
+        winners = grp[grp["rank"] == 1]
+        if len(winners) != 1:
+            continue
+        row = winners.iloc[0]
+        quotas.append(Quota(
+            gender=row["gender"],
+            players=frozenset((int(row["player1"]), int(row["player2"]))),
+            noc=row["noc"],
+            route="worlds",
+            awarded_on=_as_date(row["date"]),
+            team_name=row["team_name"],
+            event=row["tournament"],
+        ))
+    return quotas
+
+
+def points_through(results: pd.DataFrame, team: str, on: date, best_n: int) -> int:
+    """Best-N points for one team from counting results ending on or before `on`."""
+    if results is None or results.empty:
+        return 0
+    grp = results[(results["team_key"] == team) & (results["date"].map(_as_date) <= on)]
+    if grp.empty:
+        return 0
+    return _tiebreak_key([int(p) for p in grp["points"]], best_n)[0]
+
+
+def window_dates(results: pd.DataFrame, gender: str) -> list[date]:
+    if results is None or results.empty:
+        return []
+    days = {_as_date(d) for d, g in zip(results["date"], results["gender"]) if g == gender}
+    return sorted(days)
