@@ -1,4 +1,5 @@
 """Ranking rules, with hand-made results. No network."""
+import logging
 from datetime import date, timedelta
 
 import pandas as pd
@@ -340,6 +341,24 @@ def test_overlapping_main_draws_count_as_one_playable_event():
         finished_nos=set(), played=[],
     )
     assert n == 1
+
+
+def test_missing_main_draw_start_logs_a_warning(caplog):
+    cal = pd.DataFrame([{
+        "no": 42, "code": "WX", "name": "Somewhere Elite", "type": 51, "gender": "W",
+        "end": date(2027, 6, 13),
+    }])
+    with caplog.at_level(logging.WARNING, logger="ranking"):
+        n = ranking.remaining_playable_events(
+            cal, gender="W", ruleset=rules.la28_rules(), cutoff=rules.RANKING_CUTOFF,
+            finished_nos=set(), played=[],
+        )
+    assert n == 1
+    text = caplog.text
+    assert "no=42" in text
+    assert "code=WX" in text
+    assert "name=Somewhere Elite" in text
+    assert "one-day event" in text
 
 
 def test_non_overlapping_events_count_separately():

@@ -14,6 +14,7 @@ Not modelled, because the PDF leaves them to a later step or to FIVB:
 """
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -23,6 +24,8 @@ import pandas as pd
 
 import rules
 import vis
+
+log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 CONTINENTAL_CSV = HERE / "data" / "continental_champions.csv"
@@ -320,20 +323,38 @@ def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:
     return pts
 
 
+def _start_missing(start) -> bool:
+    if start is None or start == "":
+        return True
+    try:
+        return bool(pd.isna(start))
+    except TypeError:
+        return False
+
+
 def _span(start, end) -> tuple[date, date]:
     """Main-draw date range. A missing start is the end date (one day)."""
     end_d = _as_date(end)
-    if start is None or start == "":
+    if _start_missing(start):
         return end_d, end_d
-    try:
-        if pd.isna(start):
-            return end_d, end_d
-    except TypeError:
-        pass
     start_d = _as_date(start)
     if start_d > end_d:
         return end_d, end_d
     return start_d, end_d
+
+
+def _span_from_event(row: dict, end) -> tuple[date, date]:
+    """Same as _span, and warn when the calendar row has no main-draw start."""
+    start = row.get("start")
+    if _start_missing(start):
+        log.warning(
+            "main-draw start date missing; treating as a one-day event on the end date: "
+            "no=%s code=%s name=%s",
+            row.get("no", row.get("tournament_no", "")),
+            row.get("code", "") or "",
+            row.get("name") or row.get("tournament") or "",
+        )
+    return _span(start, end)
 
 
 def _intersects(left: tuple[date, date], right: tuple[date, date]) -> bool:
@@ -403,7 +424,7 @@ def remaining_playable_events(calendar: pd.DataFrame | None, *, gender: str,
             continue
         if event_type not in ruleset.counting_types:
             continue
-        span = _span(row.get("start"), row["end"])
+        span = _span_from_event(row, row["end"])
         if span[1] < ruleset.window_start or span[1] >= cutoff:
             continue
         try:
@@ -495,8 +516,11 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
         played = []
         for rec in grp.to_dict("records"):
             info = calendar_by_no.get(int(rec["tournament_no"]))
-            start = None if info is None else info.get("start")
-            played.append(_span(start, rec["date"]))
+            if info is not None and _start_missing(info.get("start")):
+                played.append(_span_from_event(info, rec["date"]))
+            else:
+                start = None if info is None else info.get("start")
+                played.append(_span(start, rec["date"]))
         remaining = remaining_playable_events(
             calendar, gender=gender, ruleset=rs, cutoff=cutoff,
             finished_nos=finished_nos.get(gender, set()), played=played,
