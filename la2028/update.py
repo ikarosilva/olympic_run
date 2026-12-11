@@ -1,0 +1,80 @@
+"""Refresh the LA28 race from FIVB VIS and redraw the figures.
+
+Usage (from the repo root):
+    python la2028/update.py
+
+Respects the VIS cache: finished draws stay on disk, anything else is refetched
+only after the cache TTL (5 minutes). One run rebuilds the timeline, both race
+plots, and appends today's projection if that date is not already stored.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import date
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+import plot_race
+import plot_timeline
+import ranking
+import rules
+
+
+def run(today: date) -> None:
+    ev = plot_timeline.load_events(today)
+    (plot_timeline.HERE / "data").mkdir(exist_ok=True)
+    (plot_timeline.HERE / "output").mkdir(exist_ok=True)
+    ev.drop(columns="key").to_csv(plot_timeline.HERE / "data" / f"calendar_{today}.csv", index=False)
+    fig = plot_timeline.plot(ev, today, show_challenge=True)
+    timeline = plot_timeline.HERE / "output" / f"timeline_{today}.png"
+    fig.savefig(timeline, dpi=120)
+    plt.close(fig)
+
+    events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
+    results = ranking.fetch_results(today, events)
+    on_court = ranking.playing_now(today, events)
+    quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
+    table = ranking.standings(results, today)
+    projections = {}
+
+    print(f"timeline: {len(ev)} upcoming events -> {timeline}")
+    for slug, code in (("men", "M"), ("women", "W")):
+        proj = ranking.project(table, quotas, gender=code, as_of=today)
+        projections[code] = proj
+        fig = plot_race.plot_gender(
+            gender=code, gender_name=slug, results=results, projection=proj,
+            events=events, quotas=quotas, today=today, best_n=rules.BEST_N_RESULTS,
+            show_challenge=True, playing=[team for team in on_court if team["gender"] == code],
+        )
+        out = plot_race.HERE / "output" / f"race_{slug}_{today}.png"
+        fig.savefig(out, dpi=120)
+        plt.close(fig)
+        n_events = 0 if results.empty else int(results.loc[results["gender"] == code, "tournament_no"].nunique())
+        print(f"{slug}: {n_events} counting events, cut={proj.cut_points} -> {out}")
+
+    added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
+    print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")
+
+    if not on_court:
+        print("playing now: none")
+        return
+    by_event: dict[str, list[dict]] = {}
+    for team in on_court:
+        by_event.setdefault(team["event"], []).append(team)
+    for event, teams in by_event.items():
+        print(f"playing now ({event}): {len(teams)} main-draw teams")
+        for team in teams:
+            print(f"  {team['gender']} {team['team_name']} ({team['noc']})")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Refresh the LA28 ranking race from VIS")
+    parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    args = parser.parse_args()
+    run(args.today)
+
+
+if __name__ == "__main__":
+    main()

@@ -32,13 +32,22 @@ unfinished ones are refetched after a few minutes.
 - `la2028/ranking.py`: our own Olympic Ranking from event results (FIVB has not published one for LA28)
 - `la2028/data/continental_champions.csv`: 2026 continental winners verified from VIS and the linked reports
 - `la2028/plot_timeline.py`: timeline from today to the Games
-- `la2028/plot_race.py`: ranking race, one figure per gender
+- `la2028/plot_race.py`: ranking race, one figure per gender. Each run also appends `la2028/output/projections.csv` (one snapshot per day)
+- `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history
+- `la2028/validate_paris.py`: compare a Paris-rules run with FIVB's published 10 Jun 2024 ranking
 
 ```bash
+python la2028/update.py                   # timeline, both race plots, projections.csv
 python la2028/plot_timeline.py            # la2028/output/timeline_<date>.png
 python la2028/plot_race.py                # la2028/output/race_men_<date>.png and race_women_<date>.png
 python la2028/plot_race.py --today 2026-12-11 --best-n 12 --cutoff 2028-02-29
 pytest la2028/tests
+```
+
+A daily refresh, not installed here. The cache already refuses to ask VIS more than once every 5 minutes; once a day is enough. Change the path to this checkout:
+
+```
+0 7 * * * cd /home/ikaro/git/olympic_run && .venv/bin/python la2028/update.py
 ```
 
 Per gender, 24 teams: 5 continental champions (2026), 1 world champion (2027),
