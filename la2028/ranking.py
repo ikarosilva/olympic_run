@@ -320,6 +320,38 @@ def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:
     return pts
 
 
+def _span(start, end) -> tuple[date, date]:
+    """Main-draw date range. A missing start is the end date (one day)."""
+    end_d = _as_date(end)
+    if start is None or start == "":
+        return end_d, end_d
+    try:
+        if pd.isna(start):
+            return end_d, end_d
+    except TypeError:
+        pass
+    start_d = _as_date(start)
+    if start_d > end_d:
+        return end_d, end_d
+    return start_d, end_d
+
+
+def _intersects(left: tuple[date, date], right: tuple[date, date]) -> bool:
+    return left[0] <= right[1] and right[0] <= left[1]
+
+
+def _greedy_nonoverlapping(spans: list[tuple[date, date]]) -> int:
+    """Most intervals that do not intersect, picking the earliest end each time."""
+    chosen_end = None
+    count = 0
+    for start, end in sorted(spans, key=lambda span: (span[1], span[0])):
+        if chosen_end is not None and start <= chosen_end:
+            continue
+        count += 1
+        chosen_end = end
+    return count
+
+
 def _resolve_mode(mode: str, finished_events: int, min_events: int) -> str:
     """strict applies the PDF p3 minimum. provisional ranks on points without it.
 
@@ -336,19 +368,24 @@ def _resolve_mode(mode: str, finished_events: int, min_events: int) -> str:
     return "provisional"
 
 
-def remaining_counting_events(calendar: pd.DataFrame | None, *, gender: str,
+def remaining_playable_events(calendar: pd.DataFrame | None, *, gender: str,
                               ruleset: rules.RuleSet, cutoff: date,
-                              finished_nos: set[int]) -> int | None:
-    """Published counting events still to come for one gender.
+                              finished_nos: set[int],
+                              played: list[tuple[date, date]] | None = None) -> int | None:
+    """Most counting events one team can still play before the cut-off.
 
-    Only events in the active ruleset, ending inside the window and before the
-    cut-off, and not already in the results. None when no calendar was passed.
+    A team cannot enter two tournaments whose main draws overlap, so this is
+    the size of a non-overlapping subset (greedy by earliest end date), not a
+    raw count. An event this team already played blocks the other half of an
+    overlapping pair. Finished tournaments are not still playable. None when
+    no calendar was passed.
     """
     if calendar is None:
         return None
     if calendar.empty:
         return 0
-    n = 0
+    blocked = list(played or [])
+    spans: list[tuple[date, date]] = []
     for row in calendar.to_dict("records"):
         if row.get("gender") != gender or row.get("end") is None or pd.isna(row.get("end")):
             continue
@@ -358,8 +395,8 @@ def remaining_counting_events(calendar: pd.DataFrame | None, *, gender: str,
             continue
         if event_type not in ruleset.counting_types:
             continue
-        end = _as_date(row["end"])
-        if end < ruleset.window_start or end >= cutoff:
+        span = _span(row.get("start"), row["end"])
+        if span[1] < ruleset.window_start or span[1] >= cutoff:
             continue
         try:
             number = int(row["no"])
@@ -367,8 +404,10 @@ def remaining_counting_events(calendar: pd.DataFrame | None, *, gender: str,
             continue
         if number in finished_nos:
             continue
-        n += 1
-    return n
+        if any(_intersects(span, done) for done in blocked):
+            continue
+        spans.append(span)
+    return _greedy_nonoverlapping(spans)
 
 
 def last_published_counting_end(events: pd.DataFrame | None,
@@ -400,7 +439,8 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
 
     `min_events_mode` does not change the points. It is recorded so project()
     can ignore the PDF p3 minimum while the calendar cannot yet reach it.
-    `on_track_for_min` is n_events plus remaining published counting events.
+    `on_track_for_min` is n_events plus the most non-overlapping counting
+    events this team can still play before the cut-off.
     """
     rs = ruleset or rules.la28_rules()
     best_n = rs.best_n if best_n is None else int(best_n)
@@ -429,6 +469,13 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
         for gender, grp in df.groupby("gender")
     }
     finished_counts = {gender: len(nos) for gender, nos in finished_nos.items()}
+    calendar_by_no: dict[int, dict] = {}
+    if calendar is not None and not calendar.empty and "no" in calendar.columns:
+        for row in calendar.to_dict("records"):
+            try:
+                calendar_by_no[int(row["no"])] = row
+            except (TypeError, ValueError, KeyError):
+                continue
     _resolve_mode(min_events_mode, 0, min_events)  # reject an unknown mode here
 
     built = []
@@ -437,9 +484,14 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
         pts = _points_for_tiebreak(grp)
         total, n_events, ordered = _tiebreak_key(pts, best_n)
         last = grp.iloc[-1]
-        remaining = remaining_counting_events(
+        played = []
+        for rec in grp.to_dict("records"):
+            info = calendar_by_no.get(int(rec["tournament_no"]))
+            start = None if info is None else info.get("start")
+            played.append(_span(start, rec["date"]))
+        remaining = remaining_playable_events(
             calendar, gender=gender, ruleset=rs, cutoff=cutoff,
-            finished_nos=finished_nos.get(gender, set()),
+            finished_nos=finished_nos.get(gender, set()), played=played,
         )
         on_track = None if remaining is None else n_events + remaining >= min_events
         built.append({

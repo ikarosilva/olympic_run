@@ -281,9 +281,75 @@ def test_on_track_uses_only_the_published_counting_calendar():
     # 2 played + 4 remaining = 6, short of 8. The futures event and the cut-off day do not count.
     assert bool(table.iloc[0]["on_track_for_min"]) is False
 
-    longer = pd.concat([cal, _calendar(3, start_no=6000)], ignore_index=True)
+    # Later elites on their own days. A second event on the same day would overlap.
+    later = pd.DataFrame([
+        {"no": 6000 + i, "name": f"Later {i}", "type": 51, "gender": "W",
+         "end": START + timedelta(days=50 + i), "status": 1}
+        for i in range(3)
+    ])
+    longer = pd.concat([cal, later], ignore_index=True)
     table = ranking.standings(pd.DataFrame(played), AS_OF, calendar=longer)
     # 2 + 7 = 9
+    assert bool(table.iloc[0]["on_track_for_min"]) is True
+
+
+def _rs():
+    return rules.la28_rules()
+
+
+def test_overlapping_main_draws_count_as_one_playable_event():
+    # Europe and Ostrava both end 30 May 2027. A team can enter only one.
+    cal = pd.DataFrame([
+        {"no": 1, "name": "Europe", "type": 51, "gender": "W",
+         "start": date(2027, 5, 27), "end": date(2027, 5, 30)},
+        {"no": 2, "name": "Ostrava", "type": 51, "gender": "W",
+         "start": date(2027, 5, 27), "end": date(2027, 5, 30)},
+    ])
+    n = ranking.remaining_playable_events(
+        cal, gender="W", ruleset=_rs(), cutoff=rules.RANKING_CUTOFF,
+        finished_nos=set(), played=[],
+    )
+    assert n == 1
+
+
+def test_non_overlapping_events_count_separately():
+    cal = pd.DataFrame([
+        {"no": 1, "name": "May", "type": 51, "gender": "W",
+         "start": date(2027, 5, 27), "end": date(2027, 5, 30)},
+        {"no": 2, "name": "June", "type": 51, "gender": "W",
+         "start": date(2027, 6, 10), "end": date(2027, 6, 13)},
+    ])
+    n = ranking.remaining_playable_events(
+        cal, gender="W", ruleset=_rs(), cutoff=rules.RANKING_CUTOFF,
+        finished_nos=set(), played=[],
+    )
+    assert n == 2
+
+
+def test_a_played_event_blocks_the_overlapping_one():
+    # Seven results, the last of them Ostrava. Europe shares those dates, so it
+    # is not another event this team can still count. One later event is.
+    rows = _events(1, 2, "A", "BRA", [100] * 6)
+    rows.append(ranking.result_row(
+        on=date(2027, 5, 30), tournament="Ostrava", tournament_no=2, gender="W",
+        event_type=51, name="A", noc="BRA", rank=1, points=100, player_a=1, player_b=2,
+    ))
+    overlap = pd.DataFrame([
+        {"no": 1, "name": "Europe", "type": 51, "gender": "W",
+         "start": date(2027, 5, 27), "end": date(2027, 5, 30)},
+        {"no": 2, "name": "Ostrava", "type": 51, "gender": "W",
+         "start": date(2027, 5, 27), "end": date(2027, 5, 30)},
+    ])
+    table = ranking.standings(pd.DataFrame(rows), date(2027, 6, 1), calendar=overlap)
+    assert int(table.iloc[0]["n_events"]) == 7
+    assert bool(table.iloc[0]["on_track_for_min"]) is False
+
+    later = pd.concat([
+        overlap,
+        pd.DataFrame([{"no": 3, "name": "June", "type": 51, "gender": "W",
+                       "start": date(2027, 6, 10), "end": date(2027, 6, 13)}]),
+    ], ignore_index=True)
+    table = ranking.standings(pd.DataFrame(rows), date(2027, 6, 1), calendar=later)
     assert bool(table.iloc[0]["on_track_for_min"]) is True
 
 

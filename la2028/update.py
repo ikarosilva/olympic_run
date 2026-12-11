@@ -57,8 +57,17 @@ def run(today: date) -> None:
         if proj.table is not None and not proj.table.empty and "on_track_for_min" in proj.table.columns:
             flags = proj.table["on_track_for_min"]
             on_track = int(sum(bool(v) for v in flags if pd.notna(v)))
+        rs = rules.la28_rules()
+        finished_nos = set()
+        if not results.empty:
+            finished_nos = set(int(n) for n in results.loc[results["gender"] == code, "tournament_no"])
+        playable = ranking.remaining_playable_events(
+            events, gender=code, ruleset=rs, cutoff=rs.cutoff,
+            finished_nos=finished_nos, played=[],
+        )
         cut_name = "provisional cut" if proj.mode == "provisional" else "strict cut"
         print(f"{slug}: mode={proj.mode}, {n_events} counting events finished, "
+              f"max reachable counting events: {playable}, "
               f"{cut_name}={proj.cut_points}, on track for 8 events: {on_track} -> {out}")
 
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
