@@ -46,6 +46,39 @@ def test_team_key_ignores_player_order():
     assert table.iloc[0]["player1"] == 5 and table.iloc[0]["player2"] == 20
 
 
+def test_unfinished_main_draw_is_left_out_of_the_ranking(monkeypatch):
+    def fake(no, finished=False):
+        return [
+            {"name": "A", "rank": 1, "earnedPointsTeam": 100,
+             "noPlayer1": 1, "noPlayer2": 2, "federationCode": "BRA", "isInMainDraw": 1},
+            {"name": "B", "rank": None, "earnedPointsTeam": None,
+             "noPlayer1": 3, "noPlayer2": 4, "federationCode": "USA", "isInMainDraw": 1},
+        ]
+
+    monkeypatch.setattr(vis, "team_results", fake)
+    cal = pd.DataFrame([{
+        "no": 9, "name": "Beach Elite", "type": 51, "gender": "W",
+        "end": date(2026, 12, 1), "status": vis.TOURNAMENT_RUNNING,
+    }])
+    assert ranking.fetch_results(date(2026, 12, 2), cal).empty
+
+
+def test_finished_when_status_is_7_or_the_main_draw_is_complete():
+    complete = [
+        {"isInMainDraw": 1, "rank": 1, "earnedPointsTeam": 100},
+        {"isInMainDraw": 0, "rank": None, "earnedPointsTeam": None},
+    ]
+    partial = [
+        {"isInMainDraw": 1, "rank": 1, "earnedPointsTeam": 100},
+        {"isInMainDraw": 1, "rank": None, "earnedPointsTeam": None},
+    ]
+    assert ranking.event_is_finished(vis.TOURNAMENT_FINISHED, partial)
+    assert ranking.event_is_finished(8, complete)  # live data uses 8 for completed events
+    assert ranking.event_is_finished(vis.TOURNAMENT_RUNNING, complete)
+    assert not ranking.event_is_finished(vis.TOURNAMENT_RUNNING, partial)
+    assert not ranking.event_is_finished(None, [])
+
+
 def test_fetch_results_sorts_player_ids(monkeypatch):
     def fake(no, finished=False):
         assert no == 77 and finished is True
