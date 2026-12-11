@@ -11,9 +11,11 @@ Beach volleyball **Olympic ranking race** analysis for Paris 2024 (FIVB points r
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements-notebook.txt
 jupyter notebook road2paris.ipynb
 ```
+
+The Paris notebook needs `requirements-notebook.txt` (seaborn and Jupyter). The LA28 pipeline does not.
 
 ## Notes
 
@@ -39,6 +41,18 @@ unfinished ones are refetched after a few minutes.
 - `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. NbRallies is not plotted. Not part of the race plot.
 - `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList). An all-zero scout row is missing (`stats_available` false), not a real zero. Futures (type 53) are not stored.
 - `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values for events with a published court. WBGT is not computed. Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
+
+Install one lock file, with hashes:
+
+```bash
+pip install --require-hashes -r requirements.txt            # LA28 pipeline
+pip install --require-hashes -r requirements-notebook.txt   # Paris notebook
+pip install --require-hashes -r requirements-dev.txt        # pipeline plus pytest, pip-tools, pip-audit
+```
+
+The human-edited inputs are the matching `.in` files. `requirements.txt` is the pipeline only: pandas, numpy, matplotlib, requests, and thermofeel 2.3.0. Once a month, or when a dependency alert arrives, run `pip-compile --upgrade --generate-hashes` on each `.in` file, then `pip-audit` on all three lock files (PyPI and `-s osv`), then `pytest la2028/tests`, and commit the locks if they are clean. thermofeel stays pinned at 2.3.0 in `requirements.in` until that pin is raised on purpose. A future publish job installs only `requirements.txt` with `--require-hashes`.
+
+Turning on GitHub Dependabot alerts is an owner action in the repo settings. It is not done from this checkout.
 
 ```bash
 python la2028/update.py                   # timeline, both race plots, projections.csv

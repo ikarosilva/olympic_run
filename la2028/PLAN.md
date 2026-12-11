@@ -152,6 +152,8 @@ Steps:
 - [ ] `.github/workflows/publish.yml`: daily schedule + manual "run now" trigger;
       runs `update.py` and `build_site.py`, caches VIS responses between runs,
       deploys `site/` to Pages. Keep the schedule disabled until going public.
+      The job installs only `requirements.txt` with `pip install --require-hashes`.
+      It does not install the notebook or dev lock files.
 - [ ] Decide: make the repo public (free) or keep it private on a paid plan.
 - [ ] If public: publish from a fresh single commit with no history (removes the
       Gmail author address and the old IOC PDF commit), with the git email set to
@@ -182,9 +184,24 @@ Other GitHub projects using VIS (reference only; do not copy code):
 | [openvolley/fivbvis](https://github.com/openvolley/fivbvis) | R VIS client with caching | MIT | Reference |
 | [BigTimeStats/beach-volleyball](https://github.com/BigTimeStats/beach-volleyball) | AVP + FIVB match archive with match stats (kills, errors, hitting %) for about 20 FIVB events; data to Jan 2022 | none stated | Possible historical team stats later |
 
+## Dependencies
+
+Three lock files, each generated with `pip-compile --generate-hashes` from the matching `.in` file. Install with `pip install --require-hashes -r <file>`.
+
+| File | Who uses it |
+|---|---|
+| `requirements.txt` | LA28 pipeline (pandas, numpy, matplotlib, requests, thermofeel 2.3.0) |
+| `requirements-notebook.txt` | Paris notebook only (adds seaborn and Jupyter) |
+| `requirements-dev.txt` | Tests and audits (adds pytest, pip-tools, pip-audit) |
+
+Update routine: monthly, or when an alert arrives, run `pip-compile --upgrade --generate-hashes` on each `.in` file, then `pip-audit` on all three lock files with the default PyPI service and with `-s osv`. Tests must pass before the new locks are committed. thermofeel stays at 2.3.0 until that pin in `requirements.in` is changed on purpose.
+
+- [ ] Owner: turn on GitHub Dependabot alerts in the repo settings. Not done from the checkout.
+
 ## Housekeeping rules
 
 - Never commit anything under `.cache/` or `la2028/data/cache/`, and never commit the IOC PDF or any other copyrighted document. Link to it instead.
 - No absolute personal paths (e.g. `/home/<user>/...`, `/Users/<user>/...`), usernames, email addresses, hostnames or IP addresses in files. Use generic placeholders.
 - No secrets in code or config. If a key is ever needed, it goes in an environment variable or a gitignored `.env` file, never in the repo.
 - Before each commit, check the staged diff for these items.
+- New or upgraded dependencies only after approval, always pinned with hashes, and `pip-audit` must be clean.
