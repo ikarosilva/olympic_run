@@ -39,6 +39,18 @@ def test_empty_race_saves(tmp_path):
     assert "No finished counting events" in text
     assert "Itapema" in text
 
+    playing = [{
+        "gender": "W", "event": "Beach Elite Itapema", "event_end": date(2026, 12, 13),
+        "team_key": "1-2", "team_name": "A/B", "noc": "BRA", "player1": 1, "player2": 2,
+    }]
+    fig2 = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=True, playing=playing,
+    )
+    text2 = " ".join(t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text")))
+    assert "playing now (Itapema)" in text2
+    assert "A/B (BRA)" in text2
+
 
 def test_cut_line_and_styles_come_from_the_rules():
     today = START + timedelta(days=30)

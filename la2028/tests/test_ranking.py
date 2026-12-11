@@ -46,6 +46,30 @@ def test_team_key_ignores_player_order():
     assert table.iloc[0]["player1"] == 5 and table.iloc[0]["player2"] == 20
 
 
+def test_playing_now_is_the_main_draw_of_a_running_event(monkeypatch):
+    def fake(no, finished=False):
+        assert finished is False
+        return [
+            {"name": "A/B", "noPlayer1": 2, "noPlayer2": 1, "federationCode": "bra",
+             "isInMainDraw": 1, "rank": None, "earnedPointsTeam": None},
+            {"name": "C/D", "noPlayer1": 3, "noPlayer2": 4, "federationCode": "usa",
+             "isInMainDraw": 0, "rank": None, "earnedPointsTeam": None},
+        ]
+
+    monkeypatch.setattr(vis, "team_results", fake)
+    cal = pd.DataFrame([{
+        "no": 9583, "name": "Beach Elite Itapema", "type": 51, "gender": "W",
+        "start": date(2026, 12, 10), "end": date(2026, 12, 13), "status": vis.TOURNAMENT_RUNNING,
+    }])
+    rows = ranking.playing_now(date(2026, 12, 11), cal)
+    assert [row["team_key"] for row in rows] == ["1-2"]
+    assert rows[0]["noc"] == "BRA"
+    assert rows[0]["player1"] == 1 and rows[0]["player2"] == 2
+    finished = cal.copy()
+    finished["status"] = vis.TOURNAMENT_FINISHED
+    assert ranking.playing_now(date(2026, 12, 11), finished) == []
+
+
 def test_unfinished_main_draw_is_left_out_of_the_ranking(monkeypatch):
     def fake(no, finished=False):
         return [

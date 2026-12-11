@@ -128,9 +128,26 @@ def _team_label(row: dict) -> str:
     return text
 
 
+def _roster_text(teams: list[dict]) -> str:
+    """Two columns of 'Name (NOC)' grouped by the event they are playing."""
+    blocks = []
+    by_event: dict[str, list[str]] = {}
+    for team in teams:
+        by_event.setdefault(team["event"], []).append(f"{team['team_name']} ({team['noc']})")
+    for event, names in by_event.items():
+        mid = (len(names) + 1) // 2
+        left, right = names[:mid], names[mid:]
+        rows = [f"Playing now ({_label(event)})"]
+        for i, name in enumerate(left):
+            other = right[i] if i < len(right) else ""
+            rows.append(f"{name:<28}{other}")
+        blocks.append("\n".join(rows))
+    return "\n\n".join(blocks)
+
+
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
-                show_challenge: bool) -> plt.Figure:
+                show_challenge: bool, playing: list[dict] | None = None) -> plt.Figure:
     sns.set_theme(style="whitegrid")
     fig, ax = plt.subplots(figsize=(22, 10))
     x0 = rules.RANKING_POINTS_START - timedelta(days=4)
@@ -170,6 +187,18 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ys_all.extend(ys)
         style = _style(row["status"], single)
         ax.plot(xs, ys, color=cmap(i % 20), label=_team_label(row), zorder=3, **style)
+
+    on_court = [team for team in (playing or []) if team.get("gender") == gender]
+    drawn = {row["team_key"] for row in show}
+    fresh = [team for team in on_court if team["team_key"] not in drawn]
+    if fresh:
+        event_names = ", ".join(_label(name) for name in dict.fromkeys(team["event"] for team in fresh))
+        ax.plot([today], [0], marker="o", color="tab:blue", markersize=9, linestyle="None",
+                label=f"playing now ({event_names})", zorder=4)
+    if on_court:
+        ax.text(0.985, 0.02, _roster_text(on_court), transform=ax.transAxes,
+                ha="right", va="bottom", fontsize=6.5, family="monospace",
+                bbox=dict(boxstyle="round", facecolor="white", edgecolor="tab:blue", alpha=0.94))
 
     if projection.cut_points is not None:
         note = " (tie — drawing of lots, PDF p4)" if projection.unbroken_tie else ""
@@ -223,7 +252,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
              f"Dashed = NOC cap.  Star = already qualified.  Faded = under {rules.MIN_RANKING_EVENTS} events.",
              fontsize=9.5, va="top")
     fig.text(0.012, 0.912, f"Best {best_n} results ({assumed}).{cutoff_note}", fontsize=9.5, va="top")
-    if show:
+    if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
     named = [f"{q.team_name} ({q.noc})" for q in quotas if q.gender == gender and q.awarded_on <= today]
     named.append(f"{rules.HOST_NOC} host place")
@@ -246,6 +275,7 @@ def main():
 
     events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
     results = ranking.fetch_results(args.today, events, cutoff=args.cutoff)
+    on_court = ranking.playing_now(args.today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff)
     (HERE / "output").mkdir(exist_ok=True)
@@ -254,7 +284,8 @@ def main():
         proj = ranking.project(table, quotas, gender=code, as_of=args.today)
         fig = plot_gender(gender=code, gender_name=slug, results=results, projection=proj,
                           events=events, quotas=quotas, today=args.today, best_n=args.best_n,
-                          show_challenge=not args.no_challenge)
+                          show_challenge=not args.no_challenge,
+                          playing=[team for team in on_court if team["gender"] == code])
         out = HERE / "output" / f"race_{slug}_{args.today}.png"
         fig.savefig(out, dpi=120)
         plt.close(fig)

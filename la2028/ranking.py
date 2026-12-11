@@ -249,6 +249,58 @@ def _tiebreak_key(points: list[int], best_n: int) -> tuple:
     return (total, len(ordered), ordered)
 
 
+def playing_now(today: date, tournaments: pd.DataFrame | None = None) -> list[dict]:
+    """Main-draw teams in a counting event that is still running.
+
+    Tournament status 6 is BeachTournamentStatus.Running. Once the draw is
+    finished (status 7, or every main-draw team has a rank and points) the
+    teams drop off this list and enter the ranking as normal results.
+    """
+    rs = rules.la28_rules()
+    if tournaments is None:
+        tournaments = tournaments_in_window(rs.window_start, rules.RANKING_CUTOFF_WINDOW[1])
+    if tournaments is None or tournaments.empty:
+        return []
+    found = []
+    for event in tournaments.itertuples(index=False):
+        if event.type not in rs.counting_types:
+            continue
+        try:
+            running = int(getattr(event, "status", None)) == vis.TOURNAMENT_RUNNING
+        except (TypeError, ValueError):
+            running = False
+        if not running:
+            continue
+        end = _as_date(event.end)
+        start = getattr(event, "start", None)
+        if start is not None and not (isinstance(start, float) and pd.isna(start)):
+            if _as_date(start) > today:
+                continue
+        if end < rs.window_start or end >= rs.cutoff:
+            continue
+        teams = vis.team_results(int(event.no), finished=False)
+        if event_is_finished(getattr(event, "status", None), teams):
+            continue
+        for team in teams:
+            if _pick(team, "isInMainDraw", "IsInMainDraw") not in (1, True, "1"):
+                continue
+            p1 = _pick(team, "noPlayer1", "NoPlayer1")
+            p2 = _pick(team, "noPlayer2", "NoPlayer2")
+            if p1 is None or p2 is None:
+                continue
+            found.append({
+                "gender": event.gender,
+                "event": event.name,
+                "event_end": end,
+                "team_key": team_key(p1, p2),
+                "team_name": _pick(team, "name", "Name") or "",
+                "noc": (_pick(team, "federationCode", "FederationCode") or "").upper(),
+                "player1": min(int(p1), int(p2)),
+                "player2": max(int(p1), int(p2)),
+            })
+    return found
+
+
 def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:
     """Every counting result, except a best-of-one group keeps only its best.
 
