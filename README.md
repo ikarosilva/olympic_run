@@ -40,7 +40,8 @@ unfinished ones are refetched after a few minutes.
 - `la2028/validate_paris.py`: compare a Paris-rules run with FIVB's published 10 Jun 2024 ranking
 - `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. NbRallies is not plotted. Not part of the race plot.
 - `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList). An all-zero scout row is missing (`stats_available` false), not a real zero. Futures (type 53) are not stored.
-- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values for events with a published court. WBGT is not computed. Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
+- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values for events with a published court. Modelled WBGT is Liljegren 2008 via thermofeel (`calculate_wbgt_liljegren`). Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
+- `la2028/plot_weather.py`: air temperature, modelled WBGT, wind and gusts for each stored event, plus an exploratory comparison with serve faults and attack efficiency. Small samples.
 
 Install one lock file, with hashes:
 
@@ -60,6 +61,7 @@ python la2028/plot_timeline.py            # la2028/output/timeline_<date>.png
 python la2028/plot_race.py                # la2028/output/race_men_<date>.png and race_women_<date>.png
 python la2028/plot_race.py --today 2026-12-11 --best-n 12 --cutoff 2028-02-29
 python la2028/plot_team_stats.py          # team_stats_event_<date>.png and team_stats_season_<date>.png
+python la2028/plot_weather.py             # weather_timeline_<tournament>_<date>.png and weather_explore_<date>.png
 pytest la2028/tests
 ```
 
