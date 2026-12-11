@@ -1,6 +1,6 @@
-day,temperature_2m_mean,wet_bulb_temperature_2m_mean,relative_humidity_2m_mean,wind_speed_10m_max,shortwave_radiation_mean,cloud_cover_mean,matches,weather_source
-2026-12-09,24.25,22.0875,84.0,4.46,384.875,99.625,8,Weather data by Open-Meteo.com
-2026-12-10,28.2,24.21666666666667,72.33333333333333,4.02,603.1666666666666,64.0,24,Weather data by Open-Meteo.com
-2026-12-11,25.05,21.825,77.25,4.73,509.5,94.75,16,Weather data by Open-Meteo.com
-2026-12-12,22.275000000000002,20.191666666666666,84.08333333333333,3.73,377.4166666666667,100.0,12,Weather data by Open-Meteo.com
-2026-12-13,23.4,21.4,84.75,4.81,117.5,100.0,4,Weather data by Open-Meteo.com
+day,temperature_2m_mean,wet_bulb_temperature_2m_mean,relative_humidity_2m_mean,wind_speed_10m_max,shortwave_radiation_mean,cloud_cover_mean,wbgt_mean,matches,weather_source
+2026-12-09,24.25,22.0875,84.0,4.46,384.875,99.625,25.049775112966678,8,Weather data by Open-Meteo.com
+2026-12-10,28.2,24.21666666666667,72.33333333333333,4.02,603.1666666666666,64.0,28.31336675712215,24,Weather data by Open-Meteo.com
+2026-12-11,25.05,21.825,77.25,4.73,509.5,94.75,25.297519229225642,16,Weather data by Open-Meteo.com
+2026-12-12,22.275000000000002,20.191666666666666,84.08333333333333,3.73,377.4166666666667,100.0,23.273753404339377,12,Weather data by Open-Meteo.com
+2026-12-13,23.4,21.4,84.75,4.81,117.5,100.0,22.603169341055434,4,Weather data by Open-Meteo.com
