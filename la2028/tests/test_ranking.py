@@ -194,7 +194,7 @@ def test_futures_and_results_outside_the_window_do_not_count():
 def test_eight_event_minimum_blocks_a_higher_total():
     rows = _events(1, 2, "Short", "BRA", [1000] * 7)
     rows += _events(3, 4, "Long", "SUI", [10] * 8)
-    proj, status = _status(rows)  # default minimum is 8
+    proj, status = _status(rows, min_events_mode="strict")  # official minimum is 8
     assert status[ranking.team_key(1, 2)] == "ineligible"
     assert status[ranking.team_key(3, 4)] == "qualifier"
     assert proj.cut_points is None
@@ -239,21 +239,31 @@ def test_provisional_ignores_the_minimum_and_keeps_the_other_rules():
     assert proj.cut_points is None  # two ranking places, fourteen required
 
 
-def test_auto_switches_to_strict_at_eight_finished_events():
-    seven = _events(1, 2, "A", "BRA", [100] * 7)
-    proj, status = _status(seven)
+def test_auto_switches_when_fourteen_teams_meet_the_minimum():
+    # One team with 8 events is not enough. The plot stays provisional until
+    # RANKING_PLACES teams have played the minimum.
+    eight = _events(1, 2, "A", "BRA", [100] * 8)
+    proj, status = _status(eight)
     assert proj.mode == "provisional"
     assert status[ranking.team_key(1, 2)] == "qualifier"
 
-    eight = _events(1, 2, "A", "BRA", [100] * 8)
-    proj, status = _status(eight)
-    assert proj.mode == "strict"
-    assert status[ranking.team_key(1, 2)] == "qualifier"
+    eligible = []
+    for i in range(rules.RANKING_PLACES - 1):
+        eligible += _events(10 + 2 * i, 11 + 2 * i, f"T{i}", f"N{i:02d}", [10] * 8)
+    short = _events(3, 4, "Short", "SUI", [1000] * 7)
+    proj, status = _status(eligible + short)
+    assert proj.mode == "provisional"
+    assert status[ranking.team_key(3, 4)] == "qualifier"
 
-    short = _events(3, 4, "B", "SUI", [1000] * 7)
-    proj, status = _status(eight + short)
+    fourteenth = _events(80, 81, "Full", "GER", [10] * 8)
+    proj, status = _status(eligible + fourteenth + short)
     assert proj.mode == "strict"
     assert status[ranking.team_key(3, 4)] == "ineligible"
+    assert status[ranking.team_key(80, 81)] == "qualifier"
+
+    proj, status = _status(eligible + fourteenth + short, min_events_mode="provisional")
+    assert proj.mode == "provisional"
+    assert status[ranking.team_key(3, 4)] == "qualifier"
 
 
 def test_last_published_counting_event_ignores_later_non_counting_events():

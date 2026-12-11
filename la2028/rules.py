@@ -21,6 +21,7 @@ PLACES = {                     # per gender, p3-5
     "Olympic Q-Series": 3,
     "Host (USA)": 1,
 }
+RANKING_PLACES = PLACES["Olympic Ranking"]  # p3
 MIN_RANKING_EVENTS = 8         # p3: Worlds 2027 + Beach Pro Tour (Elite, Challenge)
 # p4: "total FIVB Ranking Points accumulated as a team" in those events. The PDF
 # does not say whether every result counts. Paris 2024 kept the best 12. This is

@@ -49,12 +49,15 @@ drop the header for those). Public but undocumented: cache responses and keep re
 1. Counting window: events of type 4/51/52 (and type 3 while COUNT_WORLD_SERIES is on) ending on or after 1 Nov 2026 and before the cut-off.
    The 1 Nov 2026 start is inferred from the tie-break text (PDF p4), not stated directly.
 2. Eligibility: a team needs at least 8 counting events (PDF p3). That rule is the official one
-   (`min_events_mode="strict"`). Until 8 counting events have finished for that gender, the race
-   plot uses provisional mode: teams are ranked on points with the minimum not applied, because
-   the published calendar has only 9 counting events through the 2027 World Championships and
-   almost nobody can have played 8 yet. `on_track_for_min` is events already played plus published
-   counting events still to come before the cut-off. A team that can no longer reach 8 is faded.
-   auto (the default) switches to strict on the day the 8th counting event finishes.
+   (`min_events_mode="strict"`). The race plot stays provisional, ranking teams on points with the
+   minimum not applied, until at least 14 teams of that gender (`RANKING_PLACES`, PDF p3) have
+   played 8 counting events. Switching when the 8th event finishes would leave few or no teams
+   eligible and the plot empty. `on_track_for_min` is events already played plus the most
+   non-overlapping counting events this team can still play before the cut-off. Main-draw date
+   ranges that intersect count as one (greedy pick by earliest end), and an event already played
+   blocks the other half of that pair. A team that can no longer reach 8 is faded. auto (the
+   default) switches to strict once 14 teams meet the minimum. "strict" and "provisional" stay
+   explicit overrides.
 3. Points: sum of FIVB ranking points earned as a team. Best-N cap: OPEN QUESTION (see below).
 4. NOC cap: max 2 teams per NOC across all routes (continental, Worlds, ranking, host).
 5. One place per athlete: teams that already won a continental or Worlds place are removed from the

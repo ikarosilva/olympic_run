@@ -352,18 +352,18 @@ def _greedy_nonoverlapping(spans: list[tuple[date, date]]) -> int:
     return count
 
 
-def _resolve_mode(mode: str, finished_events: int, min_events: int) -> str:
+def _resolve_mode(mode: str, n_eligible: int, min_events: int) -> str:
     """strict applies the PDF p3 minimum. provisional ranks on points without it.
 
-    auto stays provisional until `min_events` counting events have finished for
-    that gender, then switches to strict. The switch uses the ruleset minimum
-    (8 for LA28).
+    auto stays provisional until at least RANKING_PLACES teams of that gender
+    have played the minimum (8 for LA28). "strict" and "provisional" are
+    overrides. A ruleset with no minimum is already strict.
     """
     if mode not in ("strict", "provisional", "auto"):
         raise ValueError("min_events_mode must be strict, provisional, or auto")
     if mode != "auto":
         return mode
-    if min_events <= 0 or finished_events >= min_events:
+    if min_events <= 0 or n_eligible >= rules.RANKING_PLACES:
         return "strict"
     return "provisional"
 
@@ -438,7 +438,7 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
     """One row per team, best team first, with points as of `as_of`.
 
     `min_events_mode` does not change the points. It is recorded so project()
-    can ignore the PDF p3 minimum while the calendar cannot yet reach it.
+    can ignore the PDF p3 minimum until enough teams have played it.
     `on_track_for_min` is n_events plus the most non-overlapping counting
     events this team can still play before the cut-off.
     """
@@ -594,12 +594,15 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
     elif table is not None and not table.empty:
         view = table
     if view.empty:
-        finished = 0
+        n_eligible = 0
         threshold = rules.MIN_RANKING_EVENTS
     else:
-        finished = int(view["finished_events"].iloc[0]) if "finished_events" in view.columns else 0
+        if "eligible" in view.columns:
+            n_eligible = int(sum(bool(v) for v in view["eligible"] if pd.notna(v)))
+        else:
+            n_eligible = 0
         threshold = int(view["min_events"].iloc[0]) if "min_events" in view.columns else rules.MIN_RANKING_EVENTS
-    mode = _resolve_mode(min_events_mode, finished, threshold)
+    mode = _resolve_mode(min_events_mode, n_eligible, threshold)
     if table is not None and not table.empty:
         for record in view.to_dict("records"):
             players = _players(record)

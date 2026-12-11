@@ -65,9 +65,13 @@ def run(today: date) -> None:
             events, gender=code, ruleset=rs, cutoff=rs.cutoff,
             finished_nos=finished_nos, played=[],
         )
+        n_eligible = 0
+        if proj.table is not None and not proj.table.empty and "eligible" in proj.table.columns:
+            n_eligible = int(sum(bool(v) for v in proj.table["eligible"] if pd.notna(v)))
         cut_name = "provisional cut" if proj.mode == "provisional" else "strict cut"
         print(f"{slug}: mode={proj.mode}, {n_events} counting events finished, "
               f"max reachable counting events: {playable}, "
+              f"eligible: {n_eligible}/{rules.RANKING_PLACES} needed for strict, "
               f"{cut_name}={proj.cut_points}, on track for 8 events: {on_track} -> {out}")
 
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
