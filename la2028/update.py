@@ -15,6 +15,7 @@ from datetime import date
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import pandas as pd
 
 import plot_race
 import plot_timeline
@@ -36,7 +37,7 @@ def run(today: date) -> None:
     results = ranking.fetch_results(today, events)
     on_court = ranking.playing_now(today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
-    table = ranking.standings(results, today)
+    table = ranking.standings(results, today, calendar=events)
     projections = {}
 
     print(f"timeline: {len(ev)} upcoming events -> {timeline}")
@@ -52,7 +53,13 @@ def run(today: date) -> None:
         fig.savefig(out, dpi=120)
         plt.close(fig)
         n_events = 0 if results.empty else int(results.loc[results["gender"] == code, "tournament_no"].nunique())
-        print(f"{slug}: {n_events} counting events, cut={proj.cut_points} -> {out}")
+        on_track = 0
+        if proj.table is not None and not proj.table.empty and "on_track_for_min" in proj.table.columns:
+            flags = proj.table["on_track_for_min"]
+            on_track = int(sum(bool(v) for v in flags if pd.notna(v)))
+        cut_name = "provisional cut" if proj.mode == "provisional" else "strict cut"
+        print(f"{slug}: mode={proj.mode}, {n_events} counting events finished, "
+              f"{cut_name}={proj.cut_points}, on track for 8 events: {on_track} -> {out}")
 
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
     print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")

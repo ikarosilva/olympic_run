@@ -381,7 +381,8 @@ def main():
     results = ranking.fetch_results(args.today, events, cutoff=args.cutoff)
     on_court = ranking.playing_now(args.today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
-    table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff)
+    table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff,
+                              calendar=events)
     (HERE / "output").mkdir(exist_ok=True)
     projections = {}
 
