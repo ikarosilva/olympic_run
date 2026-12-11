@@ -15,5 +15,9 @@ tournament_no,tournament_code,venue_name,city,country,latitude,longitude,source
 9645,WBEJUN27,,,,,,"FIVB Beach Elite calendar 2 Dec 2026: European destinations to be announced"
 9647,MBEHAM27,,Hamburg,DE,,,FIVB Beach Elite calendar 2 Dec 2026 names the city only
 9648,WBEHAM27,,Hamburg,DE,,,FIVB Beach Elite calendar 2 Dec 2026 names the city only
-9559,MWCH2027,,,NL,,,VIS country only. No single host city in the tournament record.
-9558,WWCH2027,,,NL,,,VIS country only. No single host city in the tournament record.
+9559,MWCH2027,,,NL,,,"FIVB 18 Jul 2025 and 30 Jan 2026: four cities (The Hague, Rotterdam, Apeldoorn, Amsterdam). No single court, so no coordinates. https://www.fivb.com/its-confirmed-the-netherlands-is-set-to-host-fivb-beach-volleyball-world-championships-2027/"
+9558,WWCH2027,,,NL,,,"FIVB 18 Jul 2025 and 30 Jan 2026: four cities (The Hague, Rotterdam, Apeldoorn, Amsterdam). No single court, so no coordinates. https://www.fivb.com/its-confirmed-the-netherlands-is-set-to-host-fivb-beach-volleyball-world-championships-2027/"
+7575,MFINAL24,Aspire Park,Doha,QA,25.26361111,51.44805556,"Venue: Volleyball World, 3 Dec 2024, Aspire Park (https://it.volleyballworld.com/beachvolleyball/competitions/beach-pro-tour/news/beach-pro-tour-finals-doha-2024-programma-orari-dove-vedere-italiani-in-gara). Coordinates: Aspire Zone, Wikipedia (https://en.wikipedia.org/wiki/Aspire_Zone)."
+8137,MWCH2025,The Drive,Adelaide,AU,-34.9175,138.59611111,"Venue: Centre Court at The Drive, official championship site (https://adelaide2025.volleyball.org.au/information/). Coordinates: Memorial Drive Park, Wikipedia (https://en.wikipedia.org/wiki/Memorial_Drive_Park)."
+8960,MBHU2026,KIIT-KISS Athletics Stadium,Bhubaneswar,IN,20.3587875,85.8124844,"Volleyball World playbook plus code 9R56+GX9, recovered in Bhubaneswar as 7MG79R56+GX9 (https://images.volleyballworld.com/image/upload/fl_attachment/fivb-prd/oed9uy8ewk4sdewjhfbj.pdf)."
+9229,MHAM2026,Galopprennbahn Hamburg-Horn,Hamburg,DE,53.55833333,10.085,"Venue: Galopp Hamburg, Rennbahnstraße 96, Volleyball World 2026 playbook (https://images.volleyballworld.com/image/upload/fl_attachment/fivb-prd/zhau8nurfbdnwrmzc9ld.pdf). Coordinates: Horner Rennbahn, Wikipedia (https://en.wikipedia.org/wiki/Horner_Rennbahn)."
