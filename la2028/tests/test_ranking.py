@@ -68,6 +68,45 @@ def test_best_n_drops_the_worst_result():
     assert table.iloc[0]["points"] == sum(range(2, 14))
 
 
+def test_paris_continental_result_is_any_type_7_event():
+    assert ranking.is_continental_tour_final(7, "CEV European Championships - Vienna")
+    assert ranking.is_continental_tour_final(7, "NORCECA CONTINENTAL TOUR")
+    assert ranking.is_continental_tour_final(7, "2023 Asian Senior")
+    assert not ranking.is_continental_tour_final(12, "NORCECA CONTINENTAL TOUR")
+    assert not ranking.is_continental_tour_final(11, "Beach Volley Nations Cup Pool A")
+    assert not ranking.is_continental_tour_final(8, "CEV Queen&King of the Court European Final")
+    assert not ranking.is_continental_tour_final(7, "Something cancelled")
+
+
+def test_only_the_best_continental_final_counts():
+    # Paris rule: several Continental Tour Finals, only the best one is kept.
+    rows = [
+        _row(1, 2, "A", "BRA", 300, day=0, event_type=51),
+        ranking.result_row(
+            on=START + timedelta(days=1), tournament="CSVP Finals", tournament_no=1,
+            gender="W", event_type=7, name="A", noc="BRA", rank=1, points=400,
+            player_a=1, player_b=2, best_one=True,
+        ),
+        ranking.result_row(
+            on=START + timedelta(days=2), tournament="Norceca Final", tournament_no=2,
+            gender="W", event_type=7, name="A", noc="BRA", rank=1, points=180,
+            player_a=1, player_b=2, best_one=True,
+        ),
+    ]
+    rs = rules.RuleSet(
+        name="t", window_start=START, cutoff=date(2028, 2, 29),
+        counting_types=(51,), best_n=12, min_events=1, continental_finals=True,
+    )
+    table = _table(rows, ruleset=rs, min_events=1)
+    assert table.iloc[0]["points"] == 700  # 300 + best final 400, not 180
+    assert table.iloc[0]["n_events"] == 2
+
+
+def test_paris_window_does_not_use_the_la28_dates():
+    row = _row(1, 2, "A", "BRA", 100)
+    assert ranking.standings(pd.DataFrame([row]), AS_OF, ruleset=rules.PARIS).empty
+
+
 def test_world_series_follows_the_setting(monkeypatch):
     row = _row(1, 2, "A", "BRA", 100, event_type=vis.TYPE_WORLD_SERIES)
     monkeypatch.setattr(rules, "COUNT_WORLD_SERIES", True)

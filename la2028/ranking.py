@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -28,14 +28,13 @@ CONTINENTAL_CSV = HERE / "data" / "continental_champions.csv"
 
 RESULT_COLUMNS = [
     "date", "tournament", "tournament_no", "gender", "type",
-    "team_key", "team_name", "noc", "rank", "points", "player1", "player2",
+    "team_key", "team_name", "noc", "rank", "points", "player1", "player2", "best_one",
 ]
+
+
 def counting_types() -> tuple[int, ...]:
     """Worlds, Beach Elite, Challenge, plus Beach World Series when the setting is on."""
-    types = (vis.TYPE_WORLD_CHAMPS, vis.TYPE_BEACH_ELITE, vis.TYPE_CHALLENGE)
-    if rules.COUNT_WORLD_SERIES:
-        types = types + (vis.TYPE_WORLD_SERIES,)
-    return types
+    return rules.la28_rules().counting_types
 
 
 def team_key(player_a, player_b) -> str:
@@ -62,7 +61,7 @@ def empty_results() -> pd.DataFrame:
 
 def result_row(*, on: date, tournament: str, tournament_no: int, gender: str,
                event_type: int, name: str, noc: str, rank, points,
-               player_a, player_b) -> dict:
+               player_a, player_b, best_one: bool = False) -> dict:
     a, b = sorted(int(x) for x in (player_a, player_b))
     return {
         "date": _as_date(on),
@@ -77,6 +76,7 @@ def result_row(*, on: date, tournament: str, tournament_no: int, gender: str,
         "points": int(points),
         "player1": a,
         "player2": b,
+        "best_one": bool(best_one),
     }
 
 
@@ -133,29 +133,92 @@ def tournaments_in_window(first: date, last: date) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns)
 
 
-def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
-                  cutoff: date | None = None) -> pd.DataFrame:
-    """One row per team per finished counting event on or before `today`.
+def event_is_finished(status, teams: list[dict]) -> bool:
+    """A draw counts only when VIS says it is finished, or the main draw is complete.
 
-    Counting events are Worlds, Beach Elite and Challenge (PDF p3-4) that end on
-    or after 1 Nov 2026 and before the cut-off. An event whose end date is still
-    today is requested, but its cache entry stays temporary.
+    Status 7 is BeachTournamentStatus.Finished. Status 8 is documented as
+    PaymentPending but is how many completed 2023-24 events are stored, so a
+    complete main draw (every IsInMainDraw team has rank and points) also counts.
+    A running event with a few results already posted does not.
     """
-    cutoff = cutoff or rules.RANKING_CUTOFF
+    if status is not None and not (isinstance(status, float) and pd.isna(status)):
+        try:
+            if int(status) == vis.TOURNAMENT_FINISHED:
+                return True
+        except (TypeError, ValueError):
+            pass
+    dicts = [team for team in teams if isinstance(team, dict)]
+    saw_field = any(_pick(team, "isInMainDraw", "IsInMainDraw") is not None for team in dicts)
+    if not saw_field:
+        # Payloads from before the field existed: any published result stands.
+        return any(
+            _pick(team, "rank", "Rank") is not None
+            and _pick(team, "earnedPointsTeam", "EarnedPointsTeam") is not None
+            for team in dicts
+        )
+    main = [
+        team for team in dicts
+        if _pick(team, "isInMainDraw", "IsInMainDraw") in (1, True, "1")
+    ]
+    if not main:
+        return False
+    return all(
+        _pick(team, "rank", "Rank") is not None
+        and _pick(team, "earnedPointsTeam", "EarnedPointsTeam") is not None
+        for team in main
+    )
+
+
+def is_continental_tour_final(event_type: int, name: str) -> bool:
+    """Paris continental result: only the best one counts.
+
+    The qualification text says recognised Continental Tour Finals. The published
+    10 Jun 2024 ranking also includes the continental championships stored as VIS
+    type 7 (CEV European Championships, Asian Senior, NORCECA Continental Tour),
+    including ones whose name does not say "final". Type 12 is the multi-stage
+    continental tour and does not match that ranking, so it stays out. Only the
+    best type 7 result per team is kept.
+    """
+    if int(event_type) != vis.TYPE_CONTINENTAL_CHAMP:
+        return False
+    return "cancel" not in (name or "").lower()
+
+
+def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
+                  cutoff: date | None = None, ruleset: rules.RuleSet | None = None,
+                  progress: bool = False) -> pd.DataFrame:
+    """One row per main-draw team per finished counting event on or before `today`.
+
+    Which events count comes from `ruleset` (LA28 unless another set is passed).
+    An event whose end date is still today is requested, but its cache entry stays
+    temporary. A draw that is not finished is left out entirely.
+    """
+    rs = ruleset or rules.la28_rules()
+    cutoff = cutoff or rs.cutoff
     if tournaments is None:
-        tournaments = tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
+        last = rules.RANKING_CUTOFF_WINDOW[1] if rs.name == "la28" else cutoff - timedelta(days=1)
+        tournaments = tournaments_in_window(rs.window_start, last)
     if tournaments.empty:
         return empty_results()
     rows = []
     for event in tournaments.itertuples(index=False):
-        if event.type not in counting_types():
+        final = rs.continental_finals and is_continental_tour_final(event.type, event.name)
+        if event.type not in rs.counting_types and not final:
             continue
         end = _as_date(event.end)
-        if end < rules.RANKING_POINTS_START or end >= cutoff or end > today:
+        if end < rs.window_start or end >= cutoff or end > today:
             continue
-        # End date in the past: freeze the response once points are published.
-        # On the end date itself the draw may still be on court, so refetch later.
-        for team in vis.team_results(event.no, finished=end < today):
+        teams = vis.team_results(event.no, finished=end < today)
+        finished = event_is_finished(getattr(event, "status", None), teams)
+        if progress:
+            print(f"  {event.gender} {event.no} {end} status={event.status} "
+                  f"{'in' if finished else 'OUT'} {event.name}", flush=True)
+        if not finished:
+            continue
+        for team in teams:
+            # IsInMainDraw is not a filter on who earned points. Qualification
+            # teams (IsInQualification, IsInMainDraw 0) still have EarnedPointsTeam
+            # on the Paris 2024 feed, and those points are in the official ranking.
             points = _pick(team, "earnedPointsTeam", "EarnedPointsTeam")
             p1 = _pick(team, "noPlayer1", "NoPlayer1")
             p2 = _pick(team, "noPlayer2", "NoPlayer2")
@@ -167,6 +230,7 @@ def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
                 name=_pick(team, "name", "Name") or "",
                 noc=_pick(team, "federationCode", "FederationCode") or "",
                 rank=_pick(team, "rank", "Rank"), points=points, player_a=p1, player_b=p2,
+                best_one=final,
             ))
     if not rows:
         return empty_results()
@@ -185,12 +249,32 @@ def _tiebreak_key(points: list[int], best_n: int) -> tuple:
     return (total, len(ordered), ordered)
 
 
+def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:
+    """Every counting result, except a best-of-one group keeps only its best.
+
+    Paris counts only a team's best Continental Tour Final, for the total, the
+    event count, and the single-result tie-break.
+    """
+    if "best_one" in grp.columns:
+        special = grp[grp["best_one"].astype(bool)]
+        normal = grp[~grp["best_one"].astype(bool)]
+    else:
+        special = grp.iloc[0:0]
+        normal = grp
+    pts = [int(p) for p in normal["points"]]
+    if len(special):
+        pts.append(int(special["points"].max()))
+    return pts
+
+
 def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
-              min_events: int | None = None, cutoff: date | None = None) -> pd.DataFrame:
+              min_events: int | None = None, cutoff: date | None = None,
+              ruleset: rules.RuleSet | None = None) -> pd.DataFrame:
     """One row per team, best team first, with points as of `as_of`."""
-    best_n = rules.BEST_N_RESULTS if best_n is None else int(best_n)
-    min_events = rules.MIN_RANKING_EVENTS if min_events is None else int(min_events)
-    cutoff = cutoff or rules.RANKING_CUTOFF
+    rs = ruleset or rules.la28_rules()
+    best_n = rs.best_n if best_n is None else int(best_n)
+    min_events = rs.min_events if min_events is None else int(min_events)
+    cutoff = cutoff or rs.cutoff
     if best_n < 1:
         raise ValueError("best_n must be at least 1")
     columns = ["team_key", "team_name", "noc", "gender", "points", "n_events",
@@ -200,15 +284,18 @@ def standings(results: pd.DataFrame, as_of: date, *, best_n: int | None = None,
 
     df = results.copy()
     df["date"] = df["date"].map(_as_date)
-    df = df[df["type"].isin(counting_types())]
-    df = df[(df["date"] >= rules.RANKING_POINTS_START) & (df["date"] < cutoff) & (df["date"] <= as_of)]
+    mask = df["type"].isin(rs.counting_types)
+    if "best_one" in df.columns:
+        mask = mask | df["best_one"].fillna(False).astype(bool)
+    df = df[mask]
+    df = df[(df["date"] >= rs.window_start) & (df["date"] < cutoff) & (df["date"] <= as_of)]
     if df.empty:
         return pd.DataFrame(columns=columns)
 
     built = []
     for (gender, key), grp in df.groupby(["gender", "team_key"], sort=False):
         grp = grp.sort_values("date")
-        pts = [int(p) for p in grp["points"]]
+        pts = _points_for_tiebreak(grp)
         total, n_events, ordered = _tiebreak_key(pts, best_n)
         last = grp.iloc[-1]
         built.append({
