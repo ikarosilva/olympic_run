@@ -2,6 +2,12 @@
 
 VIS is public but undocumented; keep request volume low and cache results.
 """
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+
 import requests
 
 VIS_URL = "https://www.fivb.org/Vis2009/XmlRequest.asmx"
@@ -12,6 +18,13 @@ TYPE_BEACH_ELITE = 51   # Beach Pro Tour Elite (now "Beach Elite")
 TYPE_CHALLENGE = 52     # Beach Pro Tour Challenge
 TYPE_FUTURES = 53       # Beach Pro Tour Futures (does not count for LA28 ranking)
 
+# Refetch unfinished tournaments and the live calendar no more often than this.
+CACHE_TTL = 300  # seconds
+CACHE_DIR = Path(__file__).parent / "data" / "cache"
+
+_TYPE_RE = re.compile(r'Type="([^"]+)"')
+_TOURNAMENT_RE = re.compile(r'NoTournament="(\d+)"')
+
 
 def request_json(xml_request: str, timeout: int = 30) -> dict:
     r = requests.get(VIS_URL, params={"Request": xml_request},
@@ -20,9 +33,96 @@ def request_json(xml_request: str, timeout: int = 30) -> dict:
     return r.json()
 
 
+def _cache_path(xml_request: str) -> Path:
+    digest = hashlib.sha256(xml_request.encode("utf-8")).hexdigest()[:20]
+    kind = _TYPE_RE.search(xml_request)
+    name = re.sub(r"[^A-Za-z0-9]+", "", kind.group(1)) if kind else "request"
+    number = _TOURNAMENT_RE.search(xml_request)
+    suffix = f"-{number.group(1)}" if number else ""
+    return CACHE_DIR / f"{name}{suffix}-{digest}.json"
+
+
+def _as_list(data) -> list:
+    if data is None:
+        return []
+    if isinstance(data, dict):
+        return [data]
+    return list(data)
+
+
+def cached_json(xml_request: str, *, permanent_if=None, timeout: int = 30) -> dict:
+    """Return a VIS JSON payload, reading la2028/data/cache when it is still valid.
+
+    The cache file is keyed by the exact request XML. `permanent_if(payload)` decides
+    whether that response is final. Permanent entries are kept. Anything else is
+    refetched once it is older than CACHE_TTL.
+    """
+    path = _cache_path(xml_request)
+    now = time.time()
+    if path.exists():
+        blob = json.loads(path.read_text(encoding="utf-8"))
+        if blob.get("permanent"):
+            return blob["payload"]
+        if now - float(blob.get("fetched_at", 0)) < CACHE_TTL:
+            return blob["payload"]
+    payload = request_json(xml_request, timeout=timeout)
+    if not isinstance(payload, dict) or "data" not in payload:
+        raise RuntimeError(f"Unexpected VIS payload for {xml_request[:120]}")
+    permanent = bool(permanent_if and permanent_if(payload))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({
+        "request": xml_request,
+        "fetched_at": now,
+        "permanent": permanent,
+        "payload": payload,
+    }, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return payload
+
+
+def results_published(payload: dict) -> bool:
+    """True once VIS has filled rank and points for at least one team.
+
+    Finished events still leave rank null for entries that did not play the main
+    draw (seen on Elite Hamburg 2026). Nulls on every row mean the event is not
+    final yet, so the caller must not keep that response forever.
+    """
+    for row in _as_list(payload.get("data")):
+        if not isinstance(row, dict):
+            continue
+        if row.get("rank") is not None and row.get("earnedPointsTeam") is not None:
+            return True
+    return False
+
+
 def tournaments(first_date: str, last_date: str) -> list[dict]:
     """All beach tournaments whose dates fall in [first_date, last_date] (YYYY-MM-DD)."""
     req = ('<Request Type="GetBeachTournamentList" '
            'Fields="No Code Name Type StartDateMainDraw EndDateMainDraw Gender Status CountryCode">'
            f'<Filter FirstDate="{first_date}" LastDate="{last_date}" /></Request>')
-    return request_json(req)["data"]
+    # The calendar changes as FIVB adds events, so this is never permanent.
+    payload = cached_json(req, permanent_if=None)
+    return _as_list(payload.get("data"))
+
+
+def team_list_request(tournament_no: int) -> str:
+    return ('<Request Type="GetBeachTeamList" '
+            'Fields="No Name Rank EarnedPointsTeam NoPlayer1 NoPlayer2 FederationCode">'
+            f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
+
+
+def team_results(tournament_no: int, *, finished: bool = False) -> list[dict]:
+    """Teams in one draw. Rank and EarnedPointsTeam stay null until the event is over.
+
+    Pass finished=True only when the tournament end date is already in the past.
+    A past event is cached permanently once results are published. A live event
+    (or a past event whose points are still empty) is refetched after CACHE_TTL.
+    """
+    req = team_list_request(tournament_no)
+
+    def permanent_if(payload: dict) -> bool:
+        return finished and results_published(payload)
+
+    payload = cached_json(req, permanent_if=permanent_if)
+    return _as_list(payload.get("data"))
