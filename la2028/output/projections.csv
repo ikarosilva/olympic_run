@@ -1,1 +1,1 @@
-run_date,gender,rank,team,noc,points,n_events,eligible,status,cut_points
+run_date,gender,rank,team,noc,points,n_events,eligible,status,cut_points,mode,on_track_for_min

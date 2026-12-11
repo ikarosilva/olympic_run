@@ -37,7 +37,7 @@ PROJECTION_STATUS = {
 }
 PROJECTION_COLUMNS = [
     "run_date", "gender", "rank", "team", "noc", "points",
-    "n_events", "eligible", "status", "cut_points",
+    "n_events", "eligible", "status", "cut_points", "mode", "on_track_for_min",
 ]
 
 
@@ -336,6 +336,11 @@ def append_projections(path: Path, run_date: date,
             continue
         cut = "" if proj.cut_points is None else str(int(proj.cut_points))
         for rank, row in enumerate(table.to_dict("records"), start=1):
+            flag = row.get("on_track_for_min")
+            if flag is None or (isinstance(flag, float) and pd.isna(flag)):
+                on_track = ""
+            else:
+                on_track = "yes" if bool(flag) else "no"
             rows.append({
                 "run_date": run_date.isoformat(),
                 "gender": gender,
@@ -347,12 +352,15 @@ def append_projections(path: Path, run_date: date,
                 "eligible": "yes" if row["eligible"] else "no",
                 "status": PROJECTION_STATUS.get(row["status"], row["status"]),
                 "cut_points": cut,
+                "mode": proj.mode,
+                "on_track_for_min": on_track,
             })
     if not rows:
-        if not path.exists():
+        if not path.exists() or list(existing.columns) != PROJECTION_COLUMNS:
             pd.DataFrame(columns=PROJECTION_COLUMNS).to_csv(path, index=False)
         return "empty"
     out = pd.concat([existing, pd.DataFrame(rows, columns=PROJECTION_COLUMNS)], ignore_index=True)
+    out = out.reindex(columns=PROJECTION_COLUMNS)
     out.to_csv(path, index=False)
     return "appended"
 

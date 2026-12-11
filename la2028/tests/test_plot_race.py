@@ -125,6 +125,8 @@ def test_projection_history_is_one_snapshot_per_day(tmp_path):
     assert len(saved) == 1
     assert saved.iloc[0]["status"] == "not-eligible"
     assert saved.iloc[0]["eligible"] == "no"
+    assert saved.iloc[0]["mode"] == "strict"
+    assert pd.isna(saved.iloc[0]["on_track_for_min"])
     assert int(saved.iloc[0]["n_events"]) == 1
     assert plot_race.append_projections(path, today + timedelta(days=1), {"W": proj}) == "appended"
     assert len(pd.read_csv(path)) == 2
