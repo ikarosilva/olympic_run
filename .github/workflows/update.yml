@@ -222,7 +222,7 @@ jobs:
           git -C "$dest" add README.md la2028/data/archive/README.md
           git -C "$dest" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Create the data branch for frozen events."
           git -C "$dest" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$dest" -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" push origin HEAD:data
+          git -C "$dest" -c 'credential.helper=!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f' push origin HEAD:data
 
       - name: Freeze finished events
         working-directory: src
@@ -242,16 +242,16 @@ jobs:
             git status --porcelain >&2
             exit 1
           fi
-          git fetch origin data
+          git_auth() {
+            git -c 'credential.helper=!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f' "$@"
+          }
+          git_auth fetch origin data
           if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/data)" ]; then
             echo "data branch unchanged"
             exit 0
           fi
-          push_data() {
-            git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" push origin HEAD:data
-          }
-          if ! push_data; then
-            git fetch origin data
+          if ! git_auth push origin HEAD:data; then
+            git_auth fetch origin data
             git rebase origin/data
-            push_data
+            git_auth push origin HEAD:data
           fi
