@@ -201,11 +201,19 @@ need a secret.
   `requirements-dev.txt` with `pip install --require-hashes`, run `pip-audit`
   on `requirements.txt`, run `pytest la2028/tests`, run `python la2028/update.py`,
   then `python la2028/check_official.py`, and upload `la2028/output/` as
-  `la28-output-<YYYY-MM-DD>` kept for 14 days.
+  `la28-output-<YYYY-MM-DD>` kept for 14 days. The upload fails if that directory
+  is empty. The artifact name keeps the UTC date. The files inside it do not.
+- Output files have fixed names and are overwritten each run. They are not
+  committed (`la2028/output/` is gitignored except `validate_paris.md`). Each
+  figure says "as of 12 Dec 2026" (UTC). Each CSV has an `as_of` column.
+  Names: `race_men.png`, `race_women.png`, `timeline.png`, `estimates.csv`,
+  `calendar.csv`, `projections.csv`, `official_check.csv`,
+  `team_stats_event.png`, `team_stats_season.png`, `weather_explore.png`,
+  `weather_timeline_<tournament no>.png`.
 - The check reads VIS `GetBeachOlympicSelectionRanking`. While that list is empty
-  it prints "official ranking not published yet" and the race subtitle stays blank.
-  When a list exists it writes `official_check_<date>.csv`. Rank or points
-  differences are reported and do not fail the run.
+  it prints "official ranking not published yet" and the race subtitle stays blank
+  apart from the as-of line. When a list exists it writes `official_check.csv`.
+  Rank or points differences are reported and do not fail the run.
 - Python is 3.12, the version named in the lock files. Runner is `ubuntu-latest`.
 - VIS responses are cached in `la2028/data/cache/` between runs and saved again
   at the end of each run. One run per day. No retry loop. A missing event stays

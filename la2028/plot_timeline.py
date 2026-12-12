@@ -3,7 +3,7 @@
 Usage (from the repo root):
     python la2028/plot_timeline.py [--today YYYY-MM-DD] [--no-challenge]
 
-Writes la2028/data/calendar_<today>.csv and la2028/output/timeline_<today>.png.
+Writes la2028/output/calendar.csv and la2028/output/timeline.png.
 """
 import argparse
 from datetime import date, timedelta
@@ -18,6 +18,8 @@ import rules
 import vis
 
 HERE = Path(__file__).parent
+CALENDAR = HERE / "output" / "calendar.csv"
+TIMELINE = HERE / "output" / "timeline.png"
 RANKING_TYPES = {vis.TYPE_WORLD_CHAMPS: "World Championships",
                  vis.TYPE_BEACH_ELITE: "Beach Elite",
                  vis.TYPE_CHALLENGE: "Challenge",
@@ -46,6 +48,16 @@ def load_events(today: date) -> pd.DataFrame:
     ev.loc[ev["label"].str.fullmatch(r"-?\s*Europe"), "label"] = "Europe (venue TBC)"
     ev.loc[ev["genders"] != "MW", "label"] += " (" + ev["genders"] + ")"
     return ev
+
+
+def write_calendar(ev: pd.DataFrame, today: date, path: Path | None = None) -> Path:
+    """Overwrite calendar.csv. as_of is the UTC run date on every row."""
+    path = path or CALENDAR
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = ev.drop(columns="key") if "key" in ev.columns else ev.copy()
+    frame.insert(0, "as_of", today.isoformat())
+    frame.to_csv(path, index=False)
+    return path
 
 
 def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
@@ -118,23 +130,22 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
                 plt.Rectangle((0, 0), 1, 1, color="tab:purple", alpha=0.6, label="Olympic Q-Series (3 places)"),
                 plt.Line2D([], [], color="darkred", linestyle=":", label="Sport entries deadline (26 Jun 2028)")]
     ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.08), ncol=6, fontsize=11, frameon=False)
-    ax.set_title("Road to LA28: beach volleyball qualification timeline", fontsize=16, pad=24)
+    ax.set_title("Road to LA28: beach volleyball qualification timeline\n" + rules.as_of_label(today),
+                 fontsize=16, pad=18)
     fig.tight_layout()
     return fig
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--today", type=date.fromisoformat, default=date.today())
+    p.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     p.add_argument("--no-challenge", action="store_true", help="hide Challenge events")
     a = p.parse_args()
 
     ev = load_events(a.today)
-    (HERE / "data").mkdir(exist_ok=True)
-    (HERE / "output").mkdir(exist_ok=True)
-    ev.drop(columns="key").to_csv(HERE / "data" / f"calendar_{a.today}.csv", index=False)
+    write_calendar(ev, a.today)
     fig = plot(ev, a.today, not a.no_challenge)
-    out = HERE / "output" / f"timeline_{a.today}.png"
+    out = TIMELINE
     fig.savefig(out, dpi=120)
     print(f"{len(ev)} events -> {out}")
     print(ev[["start", "end", "category", "label", "genders"]].to_string(index=False))

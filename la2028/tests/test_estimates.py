@@ -382,8 +382,9 @@ def test_unverified_table_fills_places_and_leaves_points_blank(tmp_path, monkeyp
     assert winner["points"] is None
     assert winner["points_status"] == "unverified"
     path = tmp_path / "estimates.csv"
-    estimates.write_estimates(rows, path)
+    estimates.write_estimates(rows, path, as_of=date(2026, 12, 11))
     stored = pd.read_csv(path)
+    assert list(stored["as_of"]) == ["2026-12-11"] * len(stored)
     saved = stored[stored["team_name"] == "T1"].iloc[0]
     assert int(saved["floor_place"]) == 17
     assert int(saved["ceiling_place"]) == 1

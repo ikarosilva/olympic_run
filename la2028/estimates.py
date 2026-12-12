@@ -753,16 +753,22 @@ def _range_points(fmt: dict | None, place: int | None) -> int | None:
 
 
 ESTIMATE_COLUMNS = [
-    "date", "tournament", "tournament_no", "gender", "team_key", "team_name", "noc",
+    "as_of", "date", "tournament", "tournament_no", "gender", "team_key", "team_name", "noc",
     "rank", "points", "floor_place", "ceiling_place", "floor_points", "ceiling_points",
     "points_status", "player1", "player2",
 ]
 
 
-def write_estimates(rows: list[dict], path: Path) -> None:
+def write_estimates(rows: list[dict], path: Path, *, as_of: date | None = None) -> None:
     """Write the estimates table. Missing points stay blank, never zero."""
     path.parent.mkdir(parents=True, exist_ok=True)
     frame = pd.DataFrame(rows)
+    if as_of is not None:
+        frame["as_of"] = as_of.isoformat()
+    elif frame.empty or "date" not in frame.columns:
+        frame["as_of"] = None
+    else:
+        frame["as_of"] = frame["date"].map(lambda value: value.isoformat() if hasattr(value, "isoformat") else value)
     for column in ESTIMATE_COLUMNS:
         if column not in frame.columns:
             frame[column] = None

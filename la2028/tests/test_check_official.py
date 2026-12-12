@@ -44,10 +44,11 @@ def test_a_fixture_payload_is_compared_and_does_not_raise(tmp_path):
     assert by_name["Only/Us"]["differs"] is True
     line = check_official.summary(compared, date(2026, 12, 12), published=True)
     assert line == "2 differences vs FIVB (see check)"
-    path = tmp_path / "official_check_2026-12-12.csv"
-    check_official.write_csv(path, compared)
+    path = tmp_path / "official_check.csv"
+    check_official.write_csv(path, compared, as_of=date(2026, 12, 12))
     text = path.read_text(encoding="utf-8")
-    assert text.startswith("team,our rank,FIVB rank,our points,FIVB points,difference")
+    assert text.startswith("team,our rank,FIVB rank,our points,FIVB points,difference,as_of")
+    assert "2026-12-12" in text
     assert "Alpha" not in text or "Beta/Alpha" in text
     assert "FIXTURE" not in text
 

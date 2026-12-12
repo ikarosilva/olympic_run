@@ -3,7 +3,7 @@
 The source is VIS GetBeachOlympicSelectionRanking. FIVB has not published an
 LA28 list yet. An empty answer is not a failure: the script prints
 "official ranking not published yet" and exits 0. When a list exists, rank and
-points are compared and written to la2028/output/official_check_<date>.csv.
+points are compared and written to la2028/output/official_check.csv.
 A difference is reported. It does not fail the run.
 
 Run from the repo root: python la2028/check_official.py
@@ -27,7 +27,7 @@ import vis
 
 HERE = Path(__file__).parent
 UNPUBLISHED = "official ranking not published yet"
-COLUMNS = ["team", "our rank", "FIVB rank", "our points", "FIVB points", "difference"]
+COLUMNS = ["team", "our rank", "FIVB rank", "our points", "FIVB points", "difference", "as_of"]
 
 
 def name_key(team_name: str) -> tuple[str, ...]:
@@ -148,13 +148,17 @@ def summary(compared: list[dict], on: date, *, published: bool) -> str:
     return f"{n} differences vs FIVB (see check)"
 
 
-def write_csv(path: Path, compared: list[dict]) -> None:
+def write_csv(path: Path, compared: list[dict], *, as_of: date | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    stamped = as_of.isoformat() if as_of is not None else ""
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for row in compared:
-            writer.writerow({column: row[column] for column in COLUMNS})
+            written = {column: row.get(column, "") for column in COLUMNS}
+            if as_of is not None:
+                written["as_of"] = stamped
+            writer.writerow(written)
 
 
 def our_standings(on: date):
@@ -164,14 +168,14 @@ def our_standings(on: date):
 
 
 def main(on: date | None = None) -> int:
-    on = on or date.today()
+    on = on or rules.utc_today()
     official = fetch(on)
     if official is None:
         print(UNPUBLISHED)
         return 0
     compared = compare(rows_from_standings(our_standings(on)), official)
-    path = HERE / "output" / f"official_check_{on.isoformat()}.csv"
-    write_csv(path, compared)
+    path = HERE / "output" / "official_check.csv"
+    write_csv(path, compared, as_of=on)
     line = summary(compared, on, published=True)
     print(line)
     print(path)

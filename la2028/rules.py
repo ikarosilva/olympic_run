@@ -7,7 +7,7 @@ Paris 2024 is a second parameter set, from the 25 July 2023 qualification
 system: best 12 results, 1 Jan 2023 through 9 Jun 2024.
 """
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 
 import vis
 
@@ -38,6 +38,21 @@ CONTINENTAL_QUALIFIERS = (date(2026, 8, 1), date(2026, 11, 15))  # p3, p7
 # start of the ranking window (inference; the document does not say so directly).
 RANKING_POINTS_START = date(2026, 11, 1)
 RANKING_CUTOFF_WINDOW = (date(2028, 2, 29), date(2028, 3, 31))   # p2-4, "date TBC"
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def utc_today() -> date:
+    """The date a run is for. UTC, so a late evening locally is the next day."""
+    return datetime.now(timezone.utc).date()
+
+
+def as_of_label(day: date) -> str:
+    """Subtitle for a figure. Example: as of 12 Dec 2026."""
+    return f"as of {day.day} {_MONTHS[day.month - 1]} {day.year}"
+
+
 # Events count only when they end before the cut-off (p4: "until" that date).
 # The day itself is TBC inside the window above. Until FIVB names it, use the
 # first day of the window so an event inside the uncertain stretch is not counted.

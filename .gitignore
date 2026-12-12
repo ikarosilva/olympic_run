@@ -9,5 +9,9 @@ __pycache__/
 .env.*
 la2028/data/cache/
 
+# Generated each run. validate_paris.md is the one file in this directory that is kept.
+la2028/output/*
+!la2028/output/validate_paris.md
+
 # Local-only reference files (e.g. the IOC rules PDF); never committed
 .cache/

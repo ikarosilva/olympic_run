@@ -56,12 +56,12 @@ The human-edited inputs are the matching `.in` files. `requirements.txt` is the 
 Turning on GitHub Dependabot alerts is an owner action in the repo settings. It is not done from this checkout.
 
 ```bash
-python la2028/update.py                   # timeline, both race plots, projections.csv
-python la2028/plot_timeline.py            # la2028/output/timeline_<date>.png
-python la2028/plot_race.py                # la2028/output/race_men_<date>.png and race_women_<date>.png
+python la2028/update.py                   # timeline.png, both race plots, calendar.csv, estimates.csv, projections.csv
+python la2028/plot_timeline.py            # la2028/output/timeline.png and calendar.csv
+python la2028/plot_race.py                # la2028/output/race_men.png and race_women.png
 python la2028/plot_race.py --today 2026-12-11 --best-n 12 --cutoff 2028-02-29
-python la2028/plot_team_stats.py          # team_stats_event_<date>.png and team_stats_season_<date>.png
-python la2028/plot_weather.py             # weather_timeline_<tournament>_<date>.png and weather_explore_<date>.png
+python la2028/plot_team_stats.py          # team_stats_event.png and team_stats_season.png
+python la2028/plot_weather.py             # weather_timeline_<tournament>.png and weather_explore.png
 pytest la2028/tests
 ```
 

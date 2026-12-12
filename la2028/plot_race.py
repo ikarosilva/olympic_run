@@ -3,7 +3,7 @@
 Usage (from the repo root):
     python la2028/plot_race.py [--today YYYY-MM-DD] [--best-n N] [--cutoff YYYY-MM-DD]
 
-Writes la2028/output/race_men_<today>.png and race_women_<today>.png.
+Writes la2028/output/race_men.png and race_women.png.
 The cut line is the points of the last team the rules would qualify. It is not
 a fixed number.
 """
@@ -41,7 +41,7 @@ PROJECTION_STATUS = {
     "shared_athlete": "shared-athlete",
 }
 PROJECTION_COLUMNS = [
-    "run_date", "gender", "rank", "team", "noc", "points",
+    "as_of", "gender", "rank", "team", "noc", "points",
     "n_events", "eligible", "status", "cut_points", "mode", "on_track_for_min",
 ]
 
@@ -685,17 +685,13 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
     _draw_side_table(side, rows, qualified_names, palette)
     fig.text(0.01, 0.985, f"LA28 Olympic ranking race — {gender_name}", fontsize=13, va="top")
-    notes = []
+    notes = [rules.as_of_label(today)]
     if any(row["estimated"] for row in rows):
         notes.append("est. = unverified Beach Elite table, not official VIS points")
     if official_note:
         notes.append(official_note)
-    if notes:
-        fig.text(0.01, 0.955, " · ".join(notes), fontsize=8, color="0.3", va="top")
-    fig.subplots_adjust(
-        left=0.055, right=0.985, bottom=0.08,
-        top=0.90 if notes else 0.93, wspace=0.14,
-    )
+    fig.text(0.01, 0.955, " · ".join(notes), fontsize=8, color="0.3", va="top")
+    fig.subplots_adjust(left=0.055, right=0.985, bottom=0.08, top=0.90, wspace=0.14)
     return fig
 
 
@@ -709,9 +705,13 @@ def append_projections(path: Path, run_date: date,
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         existing = pd.read_csv(path, dtype=str)
+        stored = list(existing.columns)
+        if "as_of" not in existing.columns and "run_date" in existing.columns:
+            existing = existing.rename(columns={"run_date": "as_of"})
     else:
         existing = pd.DataFrame(columns=PROJECTION_COLUMNS)
-    if not existing.empty and (existing["run_date"] == run_date.isoformat()).any():
+        stored = list(PROJECTION_COLUMNS)
+    if not existing.empty and (existing["as_of"] == run_date.isoformat()).any():
         return "duplicate"
     rows = []
     for gender, proj in projections.items():
@@ -726,7 +726,7 @@ def append_projections(path: Path, run_date: date,
             else:
                 on_track = "yes" if bool(flag) else "no"
             rows.append({
-                "run_date": run_date.isoformat(),
+                "as_of": run_date.isoformat(),
                 "gender": gender,
                 "rank": rank,
                 "team": row["team_name"],
@@ -740,7 +740,9 @@ def append_projections(path: Path, run_date: date,
                 "on_track_for_min": on_track,
             })
     if not rows:
-        if not path.exists() or list(existing.columns) != PROJECTION_COLUMNS:
+        if stored != PROJECTION_COLUMNS:
+            existing.reindex(columns=PROJECTION_COLUMNS).to_csv(path, index=False)
+        elif not path.exists():
             pd.DataFrame(columns=PROJECTION_COLUMNS).to_csv(path, index=False)
         return "empty"
     out = pd.concat([existing, pd.DataFrame(rows, columns=PROJECTION_COLUMNS)], ignore_index=True)
@@ -751,7 +753,7 @@ def append_projections(path: Path, run_date: date,
 
 def main():
     parser = argparse.ArgumentParser(description="Plot the LA28 Olympic ranking race")
-    parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     parser.add_argument("--best-n", type=int, default=rules.BEST_N_RESULTS,
                         help="how many results count (default %(default)s; the LA28 PDF does not say)")
     parser.add_argument("--cutoff", type=date.fromisoformat, default=rules.RANKING_CUTOFF,
@@ -794,7 +796,7 @@ def main():
                           playing=[team for team in on_court if team["gender"] == code],
                           live_ranges=[row for row in live_rows if row.get("gender") == code],
                           official_note=official_note)
-        out = HERE / "output" / f"race_{slug}_{args.today}.png"
+        out = HERE / "output" / f"race_{slug}.png"
         fig.savefig(out, dpi=120)
         plt.close(fig)
         n_events = 0 if results.empty else int(results.loc[results["gender"] == code, "tournament_no"].nunique())

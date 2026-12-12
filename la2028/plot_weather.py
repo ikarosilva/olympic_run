@@ -3,8 +3,8 @@
 Usage (from the repo root):
     python la2028/plot_weather.py
 
-Writes la2028/output/weather_timeline_<tournament>_<date>.png and
-la2028/output/weather_explore_<date>.png.
+Writes la2028/output/weather_timeline_<tournament>.png and
+la2028/output/weather_explore.png.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import rules
 import stats
 import weather
 
@@ -99,7 +100,8 @@ def _credit(fig) -> None:
     fig.text(0.01, 0.01, weather.ATTRIBUTION, fontsize=9, color="0.35")
 
 
-def plot_timeline(tournament_no: int, hours: pd.DataFrame, matches: pd.DataFrame, path: Path) -> None:
+def plot_timeline(tournament_no: int, hours: pd.DataFrame, matches: pd.DataFrame, path: Path,
+                  as_of: date) -> plt.Figure:
     fig, axes = plt.subplots(2, 1, figsize=(12, 7), sharex=True)
     axes[0].plot(hours["time"], hours["temperature_2m"], label="Air temperature", color="tab:orange")
     axes[0].plot(hours["time"], hours["wbgt"], label=weather.WBGT_LABEL, color="tab:red")
@@ -114,15 +116,16 @@ def plot_timeline(tournament_no: int, hours: pd.DataFrame, matches: pd.DataFrame
     axes[0].legend(loc="upper right", fontsize=8)
     axes[1].legend(loc="upper right", fontsize=8)
     axes[0].set_title(f"Tournament {tournament_no}: match times marked")
-    fig.suptitle(NOTE)
+    fig.suptitle(f"{NOTE}\n{rules.as_of_label(as_of)}")
     _credit(fig)
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=120)
     plt.close(fig)
+    return fig
 
 
-def plot_explore(frame: pd.DataFrame, path: Path) -> dict:
+def plot_explore(frame: pd.DataFrame, path: Path, as_of: date) -> dict:
     panels = (
         ("wind_speed_10m", "serve_error", "Wind speed 10 m (m/s)", "Serve fault rate"),
         ("wind_speed_10m", "attack_eff", "Wind speed 10 m (m/s)", "Attack efficiency"),
@@ -140,7 +143,7 @@ def plot_explore(frame: pd.DataFrame, path: Path) -> dict:
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.set_title(f"n = {len(usable)} team-matches")
-    fig.suptitle(NOTE)
+    fig.suptitle(f"{NOTE}\n{rules.as_of_label(as_of)}")
     _credit(fig)
     fig.tight_layout(rect=(0, 0.03, 1, 1))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +154,7 @@ def plot_explore(frame: pd.DataFrame, path: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Plot match weather and an exploratory comparison")
-    parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     args = parser.parse_args()
     venues = weather.load_venues()
     for path in sorted(weather.WEATHER_DIR.glob("*.csv")):
@@ -163,14 +166,14 @@ def main() -> None:
         if hours.empty:
             print(f"{tournament}: no hourly weather")
             continue
-        dest = OUTPUT / f"weather_timeline_{tournament}_{args.today}.png"
-        plot_timeline(tournament, hours, matches, dest)
+        dest = OUTPUT / f"weather_timeline_{tournament}.png"
+        plot_timeline(tournament, hours, matches, dest, args.today)
         print(f"timeline {tournament} -> {dest.name}")
     compared = explore_frame()
     if compared.empty:
         raise SystemExit("no matches with both stats and weather")
-    explore_path = OUTPUT / f"weather_explore_{args.today}.png"
-    counts = plot_explore(compared, explore_path)
+    explore_path = OUTPUT / "weather_explore.png"
+    counts = plot_explore(compared, explore_path, args.today)
     print(f"explore -> {explore_path.name} {counts}")
 
 

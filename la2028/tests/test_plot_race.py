@@ -40,6 +40,7 @@ def test_an_official_note_is_the_subtitle():
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
     assert "2 differences vs FIVB (see check)" in text
+    assert "as of 11 Dec 2026" in text
 
 
 def test_empty_race_saves(tmp_path):
@@ -511,5 +512,10 @@ def test_projection_history_is_one_snapshot_per_day(tmp_path):
     assert saved.iloc[0]["mode"] == "strict"
     assert pd.isna(saved.iloc[0]["on_track_for_min"])
     assert int(saved.iloc[0]["n_events"]) == 1
+    assert saved.iloc[0]["as_of"] == today.isoformat()
     assert plot_race.append_projections(path, today + timedelta(days=1), {"W": proj}) == "appended"
     assert len(pd.read_csv(path)) == 2
+    old = tmp_path / "old_projections.csv"
+    pd.DataFrame(columns=plot_race.PROJECTION_COLUMNS).rename(columns={"as_of": "run_date"}).to_csv(old, index=False)
+    assert plot_race.append_projections(old, today, {}) == "empty"
+    assert list(pd.read_csv(old).columns) == plot_race.PROJECTION_COLUMNS

@@ -37,11 +37,10 @@ import weather
 def run(today: date, *, reassign_colors: bool = False) -> None:
     colors.sync_stored(reassign=reassign_colors)
     ev = plot_timeline.load_events(today)
-    (plot_timeline.HERE / "data").mkdir(exist_ok=True)
     (plot_timeline.HERE / "output").mkdir(exist_ok=True)
-    ev.drop(columns="key").to_csv(plot_timeline.HERE / "data" / f"calendar_{today}.csv", index=False)
+    plot_timeline.write_calendar(ev, today)
     fig = plot_timeline.plot(ev, today, show_challenge=True)
-    timeline = plot_timeline.HERE / "output" / f"timeline_{today}.png"
+    timeline = plot_timeline.TIMELINE
     fig.savefig(timeline, dpi=120)
     plt.close(fig)
 
@@ -75,7 +74,7 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
             live_ranges=[row for row in live_rows if row.get("gender") == code],
             official_note=official_note,
         )
-        out = plot_race.HERE / "output" / f"race_{slug}_{today}.png"
+        out = plot_race.HERE / "output" / f"race_{slug}.png"
         fig.savefig(out, dpi=120)
         plt.close(fig)
         n_events = 0 if results.empty else int(results.loc[results["gender"] == code, "tournament_no"].nunique())
@@ -104,8 +103,8 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
     print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")
 
-    estimates_path = plot_race.HERE / "output" / f"estimates_{today}.csv"
-    estimates.write_estimates(live_rows, estimates_path)
+    estimates_path = plot_race.HERE / "output" / "estimates.csv"
+    estimates.write_estimates(live_rows, estimates_path, as_of=today)
     print(f"estimates: {len(live_rows)} rows -> {estimates_path.name}")
     _print_estimates(live_rows)
     _refresh_match_data(events, today)
@@ -185,7 +184,7 @@ def _refresh_match_data(events, today: date) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Refresh the LA28 ranking race from VIS")
-    parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     parser.add_argument(
         "--reassign-colors", action="store_true",
         help="Recolour every country. This is the only way a stored country colour is replaced.",
