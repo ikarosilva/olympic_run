@@ -31,6 +31,15 @@ Open, in order:
       estimated). Keep the event column ("Beach Elite": in / 9th / 17th) while an event is live,
       since it shows places, not points; between events it can be dropped. Owner-approved change
       to the locked layout.
+- [ ] Team table: mark with ✗ every team that is 3rd or lower in its country (by rank; the USA
+      host place counts as one of the USA's two), whether it is above or below the cut. Today ✗
+      only shows for a team above the cut that the NOC cap pushes out, and it shows nothing while
+      no points are counted (Itapema table still unverified), so e.g. the 5 USA teams tied at T1
+      have no mark. Ties: if teams of one country share a rank, mark all teams from the shared
+      rank onward that could be 3rd or lower, and say so in the legend. Update the legend text.
+- [ ] Team table: the line "USA host place" under the table stands alone and reads as a
+      leftover. Either remove it or fold it into the legend (the legend already says the host
+      place counts as one).
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
