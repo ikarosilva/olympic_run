@@ -9,7 +9,7 @@ a fixed number.
 """
 import argparse
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import matplotlib
@@ -36,6 +36,15 @@ FIGURE_WIDTH = 2400 / SAVE_DPI
 MIN_FONT = 18
 LABEL_FONT = 18
 TITLE_FONT = 20
+# Matplotlib ships DejaVu Sans, which draws both ★ and ✗.
+TABLE_FONT = "DejaVu Sans"
+_EVENT_HEADER = {
+    ranking.vis.TYPE_BEACH_ELITE: "Beach Elite",
+    ranking.vis.TYPE_WORLD_SERIES: "World Series",
+    ranking.vis.TYPE_WORLD_CHAMPS: "Worlds",
+    ranking.vis.TYPE_CHALLENGE: "Challenge",
+}
+_LEGEND = "★ already qualified · ✗ over NOC cap (max 2 teams per country; USA host place counts as one)"
 # Figure matches the page. The axes interior is a lighter cream. No texture.
 PAGE = "#F3E7CF"
 CREAM = "#FBF6EC"
@@ -325,6 +334,8 @@ def _blank_row(team: dict, mapping: dict[str, str]) -> dict:
         "minimum": False,
         "events": 0,
         "status": "",
+        "event_cell": "",
+        "qualified": False,
         "place": None,
         "tournament_no": None,
         "team": team,
@@ -344,6 +355,7 @@ def _apply_live(row: dict, team: dict, ranges: list[dict] | None, points_for: di
     floor = _open_floor(item)
     if place is not None:
         row["status"] = f"out {_ordinal(place)}"
+        row["event_cell"] = _ordinal(place)
         row["place"] = place
         if row["points"] is None:
             points = points_for.get(place)
@@ -357,6 +369,7 @@ def _apply_live(row: dict, team: dict, ranges: list[dict] | None, points_for: di
             row["points"] = int(points)
             row["estimated"] = estimated_table
             row["minimum"] = True
+    row["event_cell"] = "in"
 
 
 def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges: list[dict] | None,
@@ -404,8 +417,12 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             if number is not None:
                 row["tournament_no"] = int(number)
         players = frozenset(int(n) for n in (team.get("player1"), team.get("player2")) if n is not None)
+        if players and players in qualified_ids:
+            row["qualified"] = True
+        if not row.get("event_cell"):
+            row["event_cell"] = "in"
         if not row["status"]:
-            row["status"] = "qualified" if players and players in qualified_ids else "still in"
+            row["status"] = "qualified" if row.get("qualified") else "still in"
     qualified_names = []
     for quota in quotas:
         if quota.gender != gender or quota.awarded_on > today:
@@ -426,9 +443,12 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
         if existing is None:
             row = _blank_row(team, mapping)
             row["status"] = "qualified"
+            row["qualified"] = True
             by_key[row["key"]] = row
-        elif not existing["status"]:
-            existing["status"] = "qualified"
+        else:
+            existing["qualified"] = True
+            if not existing["status"]:
+                existing["status"] = "qualified"
     for item in live_ranges or []:
         if item.get("gender") not in (None, gender):
             continue
@@ -477,17 +497,164 @@ def _over_cap(row: dict) -> bool:
     return row.get("projection_status") == "noc_cap"
 
 
-def _status_text(row: dict) -> str:
+def _olympic_mark(row: dict) -> str:
+    """★ already qualified by another route. ✗ over the NOC cap. Otherwise nothing."""
+    if row.get("qualified") or row.get("projection_status") == "qualified_other":
+        return "★"
     if _over_cap(row):
-        return "over NOC cap"
-    return row["status"]
+        return "✗"
+    return ""
+
+
+def _display_name(row: dict) -> str:
+    mark = _olympic_mark(row)
+    return f"{mark} {row['name']}" if mark else row["name"]
+
+
+def _event_cell(row: dict) -> str:
+    return str(row.get("event_cell") or "")
+
+
+def _day(value):
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if hasattr(value, "date"):
+        try:
+            return value.date()
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _counting_events(events: pd.DataFrame | None, gender: str) -> list[dict]:
+    if events is None or getattr(events, "empty", True):
+        return []
+    counting = set(rules.la28_rules().counting_types)
+    rows = []
+    for raw in events.to_dict("records"):
+        if raw.get("gender") not in (None, gender):
+            continue
+        try:
+            kind = int(raw.get("type"))
+        except (TypeError, ValueError):
+            continue
+        if kind not in counting:
+            continue
+        rows.append({
+            "no": raw.get("no"),
+            "type": kind,
+            "start": _day(raw.get("start")),
+            "end": _day(raw.get("end")),
+            "status": raw.get("status"),
+        })
+    return rows
+
+
+def _event_running(row: dict, today: date) -> bool:
+    try:
+        if int(row.get("status")) != ranking.vis.TOURNAMENT_RUNNING:
+            return False
+    except (TypeError, ValueError):
+        return False
+    start, end = row.get("start"), row.get("end")
+    if start is not None and start > today:
+        return False
+    if end is not None and end < today:
+        return False
+    return True
+
+
+def _event_finished(row: dict, today: date) -> bool:
+    if _event_running(row, today):
+        return False
+    try:
+        if int(row.get("status")) == ranking.vis.TOURNAMENT_FINISHED:
+            return True
+    except (TypeError, ValueError):
+        pass
+    end = row.get("end")
+    return end is not None and end <= today
+
+
+def _focus_from_results(results: pd.DataFrame | None, gender: str, today: date) -> dict | None:
+    if results is None or getattr(results, "empty", True):
+        return None
+    sub = results
+    if "gender" in sub.columns:
+        sub = sub[sub["gender"] == gender]
+    if sub.empty:
+        return None
+    counting = set(rules.la28_rules().counting_types)
+    chosen = None
+    for raw in sub.to_dict("records"):
+        try:
+            kind = int(raw.get("type"))
+        except (TypeError, ValueError):
+            continue
+        if kind not in counting:
+            continue
+        day = _day(raw.get("date"))
+        if day is None or day > today:
+            continue
+        number = raw.get("tournament_no")
+        if chosen is None or day >= chosen[0]:
+            chosen = (day, kind, number)
+    if chosen is None:
+        return None
+    return {"type": chosen[1], "no": chosen[2], "running": False}
+
+
+def _focus_event(events: pd.DataFrame | None, gender: str, today: date,
+                 results: pd.DataFrame | None = None) -> dict | None:
+    """The running counting event, or the last one that has finished."""
+    rows = _counting_events(events, gender)
+    running = [row for row in rows if _event_running(row, today)]
+    if running:
+        running.sort(key=lambda row: (row.get("start") or date.min, row.get("end") or date.min))
+        chosen = running[-1]
+        return {"type": chosen["type"], "no": chosen.get("no"), "running": True}
+    finished = [row for row in rows if _event_finished(row, today)]
+    if finished:
+        finished.sort(key=lambda row: row.get("end") or date.min)
+        chosen = finished[-1]
+        return {"type": chosen["type"], "no": chosen.get("no"), "running": False}
+    return _focus_from_results(results, gender, today)
+
+
+def event_column_header(focus: dict | None) -> str:
+    if focus is None:
+        return "Event"
+    return _EVENT_HEADER.get(int(focus["type"]), "Event")
+
+
+def _apply_finished_places(rows: list[dict], results: pd.DataFrame | None,
+                           focus: dict, gender: str) -> None:
+    """Place at the last finished event. A team that skipped it stays blank."""
+    for row in rows:
+        row["event_cell"] = ""
+    if results is None or getattr(results, "empty", True) or focus.get("no") is None:
+        return
+    sub = results
+    if "gender" in sub.columns:
+        sub = sub[sub["gender"] == gender]
+    if "tournament_no" in sub.columns:
+        sub = sub[pd.to_numeric(sub["tournament_no"], errors="coerce") == int(focus["no"])]
+    for raw in sub.to_dict("records"):
+        rank = raw.get("rank")
+        if rank is None or (isinstance(rank, float) and pd.isna(rank)):
+            continue
+        key = raw.get("team_key")
+        for row in rows:
+            if row.get("key") == key:
+                row["event_cell"] = _ordinal(int(rank))
 
 
 def _rank_label(row: dict) -> str:
-    text = _rank_text(row["rank"], row["tied"])
-    if _over_cap(row) and text:
-        return f"✗ {text}"
-    return text
+    return _rank_text(row["rank"], row["tied"])
 
 
 def _cut_is_estimated(results: pd.DataFrame, projection: ranking.Projection) -> bool:
@@ -580,7 +747,8 @@ def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
     if not items:
         return []
     artists = [
-        ax.text(0, -1, text, fontsize=MIN_FONT, fontweight=weight, alpha=0, clip_on=False)
+        ax.text(0, -1, text, fontsize=MIN_FONT, fontweight=weight, fontfamily=TABLE_FONT,
+                alpha=0, clip_on=False)
         for text, weight in items
     ]
     ax.figure.canvas.draw()
@@ -593,8 +761,8 @@ def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
 
 
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
-                projection: ranking.Projection, notes: list[str]) -> None:
-    """Every team, in columns read left to right: #, Team (NOC), Status."""
+                projection: ranking.Projection, notes: list[str], event_header: str) -> None:
+    """Every team, in columns read left to right: #, Team (NOC), and the event."""
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.set_facecolor(CREAM)
@@ -602,17 +770,19 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     shown = _with_cut_row(rows, projection)
     blocks = _table_blocks(len(shown))
     per = max(1, (len(shown) + blocks - 1) // blocks)
-    qualified_lines = _wrap_line("Qualified: " + ", ".join(qualified), 90) if qualified else []
-    legend_lines = ["✗ = over NOC cap (max 2 teams per country; USA host place counts as one)"]
+    starred = {f"{row['name']} ({row['noc']})" for row in rows if _olympic_mark(row) == "★"}
+    missing = [label for label in qualified if label not in starred]
+    qualified_lines = _wrap_line("Qualified: " + ", ".join(missing), 90) if missing else []
+    note_lines = []
     for note in notes:
-        legend_lines.extend(_wrap_line(note, 90))
-    footer = 1 + max(1, len(qualified_lines)) + len(legend_lines)
+        note_lines.extend(_wrap_line(note, 90))
+    footer = len(qualified_lines) + 1 + 1 + len(note_lines)
     slots = per + 1 + footer
     step = 0.98 / slots
     gutter = 0.016
     columns = [shown[i * per:(i + 1) * per] for i in range(blocks)]
     # Column x positions come from the longest entry, so the name, NOC and status never meet.
-    measured: list[tuple[str, str]] = [("#  Team (NOC)", "bold"), ("Status", "bold"),
+    measured: list[tuple[str, str]] = [("#  Team (NOC)", "bold"), (event_header, "bold"),
                                        ("— projected cut —", "normal")]
     groups_meta: list[list[tuple]] = []
     for group in columns:
@@ -621,11 +791,11 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
             if row.get("cut"):
                 meta.append(None)
                 continue
-            rank, name, noc, status = (
-                _rank_label(row), row["name"], f"({row['noc']})", _status_text(row),
+            rank, name, noc, event = (
+                _rank_label(row), _display_name(row), f"({row['noc']})", _event_cell(row),
             )
-            measured.extend([(rank, "normal"), (name, "normal"), (noc, "normal"), (status, "normal")])
-            meta.append((rank, name, noc, status, _over_cap(row), row["noc"]))
+            measured.extend([(rank, "normal"), (name, "normal"), (noc, "normal"), (event or " ", "normal")])
+            meta.append((rank, name, noc, event, _olympic_mark(row) == "✗", row["noc"]))
         groups_meta.append(meta)
     widths = _data_widths(ax, measured)
     cursor = 0
@@ -660,32 +830,40 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
         status_x = origin + spec["left"] + gap
         y = 0.99
         ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
-                color="0.25", va="top")
-        ax.text(status_x, y, "Status", fontsize=MIN_FONT, fontweight="bold", color="0.25", va="top")
+                fontfamily=TABLE_FONT, color="0.25", va="top")
+        ax.text(status_x, y, event_header, fontsize=MIN_FONT, fontweight="bold",
+                fontfamily=TABLE_FONT, color="0.25", va="top")
         y -= step
         for item in spec["meta"]:
             if item is None:
-                ax.text(origin, y, "— projected cut —", fontsize=MIN_FONT, color="0.25", va="top")
+                ax.text(origin, y, "— projected cut —", fontsize=MIN_FONT, fontfamily=TABLE_FONT,
+                        color="0.25", va="top")
                 y -= step
                 continue
-            rank, name, noc, status, capped, noc_code = item
+            rank, name, noc, event, capped, noc_code = item
             ink = "0.45" if capped else "0.1"
-            ax.text(rank_x, y, rank, fontsize=MIN_FONT, color=ink, va="top")
-            ax.text(name_x, y, name, fontsize=MIN_FONT, color=ink, va="top")
+            ax.text(rank_x, y, rank, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
+            ax.text(name_x, y, name, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             noc_colour = "0.45" if capped else colors.hex_for(noc_code, palette)
-            ax.text(noc_x, y, noc, fontsize=MIN_FONT, color=noc_colour, va="top")
-            ax.text(status_x, y, status, fontsize=MIN_FONT, color=ink, va="top")
+            ax.text(noc_x, y, noc, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=noc_colour, va="top")
+            if event:
+                ax.text(status_x, y, event, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             y -= step
         origin += spec["span"] + block_gutter + extra
     y = 0.99 - step * (1 + per)
     for line in qualified_lines:
-        ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.2", va="top", clip_on=False)
+        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.2",
+                va="top", clip_on=False)
         y -= step
-    ax.text(0.0, y, f"{rules.HOST_NOC} host place", fontsize=MIN_FONT,
+    ax.text(0.0, y, f"{rules.HOST_NOC} host place", fontsize=MIN_FONT, fontfamily=TABLE_FONT,
             color=colors.hex_for(rules.HOST_NOC, palette), va="top")
     y -= step
-    for line in legend_lines:
-        ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.35", va="top", clip_on=False)
+    ax.text(0.0, y, _LEGEND, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.35",
+            va="top", clip_on=False)
+    y -= step
+    for line in note_lines:
+        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.35",
+                va="top", clip_on=False)
         y -= step
 
 
@@ -843,6 +1021,10 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     rows, qualified_names = _race_rows(
         projection, on_court, live_ranges, quotas, gender, today, label_map,
     )
+    focus = _focus_event(events, gender, today, results)
+    if focus is not None and not focus["running"]:
+        _apply_finished_places(rows, results, focus, gender)
+    event_header = event_column_header(focus)
     has_cut = projection.cut_points is not None and projection.qualifiers is not None and not projection.qualifiers.empty
     shown_count = len(rows) + (1 if has_cut else 0)
     blocks = _table_blocks(max(shown_count, 1))
@@ -980,7 +1162,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
     fig.subplots_adjust(left=0.11, right=0.985, bottom=0.01, top=0.96, hspace=0.2)
-    _draw_table(side, rows, qualified_names, palette, projection, notes)
+    _draw_table(side, rows, qualified_names, palette, projection, notes, event_header)
     day = rules.as_of_label(today).removeprefix("as of ")
     fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=TITLE_FONT, color=INK, y=0.992)
     return fig

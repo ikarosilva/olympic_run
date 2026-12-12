@@ -67,9 +67,11 @@ def test_empty_race_saves(tmp_path):
         gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
         events=_events(), quotas=[], today=today, best_n=12, show_challenge=True, playing=playing,
     )
-    text2 = " ".join(t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text")))
+    words2 = [t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text"))]
+    text2 = " ".join(words2)
     assert "A/B" in text2
-    assert "still in" in text2
+    assert "in" in words2
+    assert "Beach Elite" in words2
     assert "USA host place" in text2
     assert "Still in (Itapema)" not in text2
 
@@ -165,6 +167,69 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
     assert team.get_alpha() < 0.5
 
 
+def test_event_column_follows_the_type_and_olympic_marks_stay_on_the_name():
+    today = date(2026, 12, 12)
+    for kind, header in (
+        (vis.TYPE_BEACH_ELITE, "Beach Elite"),
+        (vis.TYPE_WORLD_SERIES, "World Series"),
+        (vis.TYPE_WORLD_CHAMPS, "Worlds"),
+        (vis.TYPE_CHALLENGE, "Challenge"),
+    ):
+        events = pd.DataFrame([{
+            "no": 9, "code": "LIVE", "name": "Live", "type": kind, "gender": "W",
+            "start": date(2026, 12, 10), "end": date(2026, 12, 13), "country": "BR", "status": 6,
+        }])
+        table = ranking.standings(ranking.empty_results(), today)
+        proj = ranking.project(table, [], gender="W", as_of=today)
+        fig = plot_race.plot_gender(
+            gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+            events=events, quotas=[], today=today, best_n=12, show_challenge=False,
+        )
+        words = [artist.get_text() for artist in fig.findobj(match=lambda item: hasattr(item, "get_text"))]
+        assert header in words
+        assert "Status" not in words
+
+    earlier = pd.DataFrame([
+        _row(1, 2, "Skip/Skip", "BRA", 400),
+        _row(3, 4, "Star/Star", "SUI", 500),
+        _row(5, 6, "Cap/One", "USA", 350),
+        _row(7, 8, "Cap/Two", "USA", 250),
+    ])
+    quota = ranking.Quota("W", frozenset((3, 4)), "SUI", "continental", date(2026, 8, 16),
+                          "Star/Star", "Euro")
+    standings = ranking.standings(earlier, today, min_events=1, min_events_mode="strict")
+    proj = ranking.project(standings, [quota], gender="W", as_of=today, places=3,
+                           min_events_mode="strict")
+    playing = [{
+        "gender": "W", "team_key": ranking.team_key(3, 4), "team_name": "Star/Star",
+        "noc": "SUI", "player1": 3, "player2": 4,
+    }]
+    ranges = [{
+        "gender": "W", "team_key": ranking.team_key(3, 4), "floor_place": 9, "ceiling_place": 1,
+    }]
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=earlier, projection=proj,
+        events=_events(), quotas=[quota], today=today, best_n=12, show_challenge=False,
+        playing=playing, live_ranges=ranges,
+    )
+    texts = [artist for artist in fig.findobj(match=lambda item: hasattr(item, "get_text")) if artist.get_text()]
+    words = [artist.get_text() for artist in texts]
+    assert "Beach Elite" in words
+    assert "★ Star/Star" in words and "in" in words
+    crossed = next(artist for artist in texts if artist.get_text().startswith("✗ "))
+    assert crossed.get_color() == "0.45"
+    assert crossed.get_fontname() == "DejaVu Sans"
+    star = next(artist for artist in texts if artist.get_text() == "★ Star/Star")
+    assert star.get_fontname() == "DejaVu Sans"
+    assert "Skip/Skip" in words
+    rows, _ = plot_race._race_rows(proj, playing, ranges, [quota], "W", today, {})
+    skipped = next(row for row in rows if row["name"] == "Skip/Skip")
+    assert skipped["event_cell"] == ""
+    assert plot_race._LEGEND in words
+    assert "USA host place" in words
+    assert not any(word.startswith("Qualified:") for word in words)
+
+
 def test_roster_and_qualified_box_use_the_same_label():
     """Müller/Tillmann and the garbled Yan/Xia pair, from the 9583 cache."""
     today = date(2026, 12, 11)
@@ -199,9 +264,10 @@ def test_roster_and_qualified_box_use_the_same_label():
         playing=playing, live_ranges=ranges,
     )
     labels = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert any(label.startswith("Qualified:") and "Müller/Tillma. (GER)" in label for label in labels)
-    assert "Yan/Xia" in labels
-    assert "out 17th" in labels
+    assert "★ Müller/Tillma." in labels and "in" in labels
+    assert "★ Yan/Xia" in labels
+    assert "17th" in labels
+    assert not any(label.startswith("Qualified:") for label in labels)
     assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
 
 
@@ -232,7 +298,7 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     texts = [artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text()]
     words = [artist.get_text() for artist in texts]
     assert "C/D" in words
-    assert "out 17th" in words
+    assert "17th" in words
     assert any(artist.get_text() == "(GER)" and artist.get_color() == ger for artist in texts)
     assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
     assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
@@ -272,9 +338,9 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
         playing=playing, live_ranges=ranges,
     )
     words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert "A/B" in words and "still in" in words
-    assert "C/D" in words and "out 17th" in words
-    assert "Longna./Longna." in words and "out 25th" in words
+    assert "A/B" in words and "in" in words
+    assert "C/D" in words and "17th" in words
+    assert "Longna./Longna." in words and "25th" in words
     assert "17th x2 - 390 est." not in words
     palette = colors.load_assigned()
     ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(GER)")
@@ -379,7 +445,7 @@ def test_text_boxes_do_not_overlap_for_either_gender():
         assert "WS Dubai" in words
         assert "Europe (TBC)" in words
         assert "Worlds NL 13-22 Aug 2027" in words
-        assert "(NED)" in words and "out 33rd" in words
+        assert "(NED)" in words and "33rd" in words
         assert not any(" x" in word and "est." in word for word in words)
 
 
