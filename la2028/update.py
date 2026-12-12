@@ -6,6 +6,8 @@ Usage (from the repo root):
 Respects the VIS cache: finished draws stay on disk, anything else is refetched
 only after the cache TTL (5 minutes). One run rebuilds the timeline, both race
 plots, and appends today's projection if that date is not already stored.
+A finished event is frozen under data/archive and is not rewritten. A running
+event is written under output/live/. The SQLite file is rebuilt each run.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import archive
 import check_official
 import colors
 import estimates
@@ -29,8 +32,6 @@ import plot_race
 import plot_timeline
 import ranking
 import rules
-import stats
-import vis
 import weather
 
 
@@ -143,43 +144,27 @@ def _print_estimates(rows: list[dict]) -> None:
 
 
 def _refresh_match_data(events, today: date) -> None:
-    """Stats and weather for counting events that have already started."""
+    """Freeze finished events. A running event is written under output/live/."""
     ruleset = rules.la28_rules()
     venues = weather.load_venues()
-    if events is None or events.empty:
-        return
-    for event in events.itertuples(index=False):
-        if int(event.type) not in ruleset.counting_types:
-            continue
-        end = ranking._as_date(event.end)
-        if end < ruleset.window_start or end >= ruleset.cutoff:
-            continue
-        start = getattr(event, "start", None)
-        if start is not None and not (isinstance(start, float) and pd.isna(start)):
-            if ranking._as_date(start) > today:
+    if events is not None and not events.empty:
+        for event in events.itertuples(index=False):
+            if int(event.type) not in ruleset.counting_types:
                 continue
-        finished = end < today
-        try:
-            report = stats.save_tournament(int(event.no), finished=finished, event_type=int(event.type))
-        except Exception as exc:
-            print(f"stats {event.gender} {event.no}: {type(exc).__name__}: {exc}")
-        else:
-            if report.get("skipped"):
-                print(f"stats {event.gender} {event.no}: skipped ({report['skipped']})")
-            else:
-                cov = report["coverage"]
-                print(f"stats {event.gender} {event.no}: {cov['with_stats']}/{cov['matches']} matches, "
-                      f"identity failures {len(report['failures'])}")
-        try:
-            matches = vis.match_list(int(event.no), finished=finished)
-            path = weather.save_tournament_weather(int(event.no), matches, today, venues)
-        except Exception as exc:
-            print(f"weather {event.gender} {event.no}: {type(exc).__name__}: {exc}")
-            continue
-        if path is None:
-            print(f"weather {event.gender} {event.no}: no coordinates")
-        else:
-            print(f"weather {event.gender} {event.no} -> {path.name}")
+            end = ranking._as_date(event.end)
+            if end < ruleset.window_start or end >= ruleset.cutoff:
+                continue
+            start = getattr(event, "start", None)
+            if start is not None and not (isinstance(start, float) and pd.isna(start)):
+                if ranking._as_date(start) > today:
+                    continue
+            try:
+                print(archive.update_event(event, today, venues))
+            except Exception as exc:
+                print(f"archive {event.gender} {event.no}: {type(exc).__name__}: {exc}")
+    for problem in archive.verify():
+        print(f"warning: frozen archive mismatch: {problem}")
+    print(f"sqlite -> {archive.build_sqlite().name}")
 
 
 def main() -> None:

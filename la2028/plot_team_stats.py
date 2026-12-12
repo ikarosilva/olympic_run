@@ -3,7 +3,7 @@
 Usage (from the repo root):
     python la2028/plot_team_stats.py
 
-Reads la2028/data/stats/<tournament>/match_team_stats.csv and writes
+Reads match_team_stats.csv from the archive and from output/live/ and writes
 la2028/output/team_stats_event.png and team_stats_season.png.
 
 Attack efficiency is (SpikePoint - SpikeFault) / SpikeTotal.
@@ -21,6 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import archive
 import rules
 import stats
 
@@ -30,20 +31,32 @@ EVENT_PLOT = OUTPUT / "team_stats_event.png"
 SEASON_PLOT = OUTPUT / "team_stats_season.png"
 
 
+def _scouted(frame: pd.DataFrame) -> pd.DataFrame:
+    if "stats_available" not in frame.columns:
+        return frame
+    keep = frame["stats_available"].map(lambda value: str(value).strip().lower() == "true")
+    return frame[keep]
+
+
 def load_teams(root: Path | None = None) -> pd.DataFrame:
-    root = root or stats.STATS_DIR
+    roots = [root] if root is not None else [archive.ARCHIVE, archive.LIVE]
     frames = []
-    if not root.exists():
-        return pd.DataFrame()
-    for path in sorted(root.glob("*/match_team_stats.csv")):
-        frame = pd.read_csv(path)
-        if frame.empty or "spikeTotal" not in frame.columns:
+    for root in roots:
+        if root is None or not root.exists():
             continue
-        if "stats_available" in frame.columns:
-            frame = frame[frame["stats_available"].fillna(False).astype(bool)]
-        if frame.empty or frame["spikeTotal"].fillna(0).sum() == 0:
-            continue
-        frames.append(frame)
+        for path in sorted(root.glob("*/match_team_stats.csv")):
+            frame = pd.read_csv(path)
+            if frame.empty or "spikeTotal" not in frame.columns:
+                continue
+            frame = _scouted(frame)
+            if frame.empty or frame["spikeTotal"].fillna(0).sum() == 0:
+                continue
+            points = path.parent / "teams.csv"
+            if "event_points" not in frame.columns and points.is_file():
+                stored = pd.read_csv(points)
+                lookup = dict(zip(stored["team_key"].astype(str), stored["vis_points"]))
+                frame["event_points"] = frame["team_key"].map(lookup)
+            frames.append(frame)
     if not frames:
         return pd.DataFrame()
     return pd.concat(frames, ignore_index=True)
@@ -110,7 +123,7 @@ def main() -> None:
     args = parser.parse_args()
     season = load_teams()
     if season.empty:
-        raise SystemExit("no team stats under la2028/data/stats/")
+        raise SystemExit("no team stats in the archive or the live folder")
     current = season[season["tournament_no"] == args.tournament]
     if current.empty:
         raise SystemExit(f"no stats for tournament {args.tournament}")

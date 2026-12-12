@@ -36,11 +36,11 @@ unfinished ones are refetched after a few minutes.
 - `la2028/data/continental_champions.csv`: 2026 continental winners verified from VIS and the linked reports
 - `la2028/plot_timeline.py`: timeline from today to the Games
 - `la2028/plot_race.py`: ranking race, one figure per gender. Each run also appends `la2028/output/projections.csv` (one snapshot per day)
-- `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history, and refresh match stats and weather for events that have started
+- `la2028/update.py`: refresh VIS, rebuild the timeline and both race plots, append the projection history, freeze finished events, and rebuild the SQLite file
 - `la2028/validate_paris.py`: compare a Paris-rules run with FIVB's published 10 Jun 2024 ranking
 - `la2028/plot_team_stats.py`: attack efficiency and serve errors for one event, and season means against event points. NbRallies is not plotted. Not part of the race plot.
-- `la2028/data/stats/<tournament>/`: player and team match stats (GetBeachStatisticList). An all-zero scout row is missing (`stats_available` false), not a real zero. Futures (type 53) are not stored.
-- `la2028/data/venues.csv` and `la2028/data/weather/`: court locations and Open-Meteo hourly values for events with a published court. Modelled WBGT is Liljegren 2008 via thermofeel (`calculate_wbgt_liljegren`). Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
+- `la2028/data/archive/`: frozen results, stats, and weather for finished events. See `la2028/data/archive/README.md`. An all-zero scout row is missing (`stats_available` false), not a real zero. Futures (type 53) are not stored. A running event is written under `la2028/output/live/` and is not committed.
+- `la2028/data/venues.csv`: court locations. Modelled WBGT is Liljegren 2008 via thermofeel (`calculate_wbgt_liljegren`). Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/)
 - `la2028/plot_weather.py`: air temperature, modelled WBGT, wind and gusts for each stored event, plus an exploratory comparison with serve faults and attack efficiency. Small samples.
 
 Install one lock file, with hashes:

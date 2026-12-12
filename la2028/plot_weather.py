@@ -17,8 +17,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import archive
 import rules
-import stats
 import weather
 
 HERE = Path(__file__).parent
@@ -33,32 +33,21 @@ def _stamp(value) -> datetime:
     return moment
 
 
-def hourly_series(tournament_no: int, today: date, venues: pd.DataFrame) -> pd.DataFrame:
-    """Cached hourly weather with modelled WBGT. Empty when the court is unknown."""
-    row = venues.loc[venues["tournament_no"] == int(tournament_no)]
-    matches = pd.read_csv(weather.WEATHER_DIR / f"{int(tournament_no)}.csv")
-    if row.empty or matches.empty or pd.isna(row.iloc[0]["latitude"]):
-        return pd.DataFrame()
-    moments = [_stamp(value) for value in matches["utc"]]
-    start, end = min(moments).date(), max(moments).date()
-    payload = weather.fetch_hourly(
-        float(row.iloc[0]["latitude"]), float(row.iloc[0]["longitude"]),
-        start, end, today,
-    )
-    hours = weather.hourly_frame(payload)
-    rows = []
-    lat, lon = float(row.iloc[0]["latitude"]), float(row.iloc[0]["longitude"])
-    for rec in hours.to_dict("records"):
-        moment = rec["time"].to_pydatetime()
-        zenith = weather.cos_solar_zenith(moment, lat, lon)
-        modelled = weather.model_wbgt(
-            rec.get("temperature_2m"), rec.get("relative_humidity_2m"),
-            rec.get("wind_speed_10m"), rec.get("shortwave_radiation"),
-            rec.get("direct_radiation"), rec.get("surface_pressure"), zenith,
-        )
-        rec.update(modelled)
-        rows.append(rec)
-    return pd.DataFrame(rows)
+def stored_timeline(folder: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Hourly and match times already stored for one event. Empty if either file is missing."""
+    hours_path = folder / "weather_hourly.csv"
+    matches_path = folder / "matches.csv"
+    if not hours_path.is_file() or not matches_path.is_file():
+        return pd.DataFrame(), pd.DataFrame()
+    hours = pd.read_csv(hours_path).rename(columns={
+        "time_utc": "time",
+        "temperature_c": "temperature_2m",
+        "wind_speed_ms": "wind_speed_10m",
+        "wbgt_c": "wbgt",
+    })
+    hours["time"] = pd.to_datetime(hours["time"], utc=True)
+    matches = pd.read_csv(matches_path).rename(columns={"start_time_utc": "utc"})
+    return hours, matches
 
 
 def _rates(teams: pd.DataFrame) -> pd.DataFrame:
@@ -74,23 +63,27 @@ def _rates(teams: pd.DataFrame) -> pd.DataFrame:
 
 def explore_frame(root: Path | None = None) -> pd.DataFrame:
     """Team-match rates joined to that match's wind and modelled WBGT."""
-    root = root or stats.STATS_DIR
+    roots = [root] if root is not None else [archive.ARCHIVE, archive.LIVE]
     frames = []
-    for path in sorted(root.glob("*/match_team_stats.csv")):
-        teams = pd.read_csv(path)
-        if teams.empty:
+    for root in roots:
+        if not root.exists():
             continue
-        tournament = int(teams["tournament_no"].iloc[0])
-        weather_path = weather.WEATHER_DIR / f"{tournament}.csv"
-        if not weather_path.exists():
-            continue
-        hours = pd.read_csv(weather_path)
-        rates = _rates(teams)
-        merged = rates.merge(
-            hours[["match_no", "wind_speed_10m", "wbgt", "wbgt_status"]],
-            on="match_no", how="inner",
-        )
-        frames.append(merged)
+        for path in sorted(root.glob("*/match_team_stats.csv")):
+            teams = pd.read_csv(path)
+            if teams.empty:
+                continue
+            weather_path = path.parent / "match_weather.csv"
+            if not weather_path.exists():
+                continue
+            hours = pd.read_csv(weather_path).rename(columns={
+                "wind_speed_ms": "wind_speed_10m", "wbgt_c": "wbgt",
+            })
+            rates = _rates(teams)
+            merged = rates.merge(
+                hours[["match_no", "wind_speed_10m", "wbgt", "wbgt_status"]],
+                on="match_no", how="inner",
+            )
+            frames.append(merged)
     if not frames:
         return pd.DataFrame()
     return pd.concat(frames, ignore_index=True)
@@ -106,7 +99,8 @@ def plot_timeline(tournament_no: int, hours: pd.DataFrame, matches: pd.DataFrame
     axes[0].plot(hours["time"], hours["temperature_2m"], label="Air temperature", color="tab:orange")
     axes[0].plot(hours["time"], hours["wbgt"], label=weather.WBGT_LABEL, color="tab:red")
     axes[1].plot(hours["time"], hours["wind_speed_10m"], label="Wind 10 m", color="tab:blue")
-    axes[1].plot(hours["time"], hours["wind_gusts_10m"], label="Gusts", color="tab:cyan")
+    if "wind_gusts_10m" in hours.columns:
+        axes[1].plot(hours["time"], hours["wind_gusts_10m"], label="Gusts", color="tab:cyan")
     for moment in matches["utc"]:
         stamp = _stamp(moment)
         axes[0].axvline(stamp, color="0.7", linewidth=0.4, zorder=0)
@@ -156,19 +150,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Plot match weather and an exploratory comparison")
     parser.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     args = parser.parse_args()
-    venues = weather.load_venues()
-    for path in sorted(weather.WEATHER_DIR.glob("*.csv")):
-        if not path.stem.isdigit():
+    seen = set()
+    for root in (archive.ARCHIVE, archive.LIVE):
+        if not root.is_dir():
             continue
-        tournament = int(path.stem)
-        matches = pd.read_csv(path)
-        hours = hourly_series(tournament, args.today, venues)
-        if hours.empty:
-            print(f"{tournament}: no hourly weather")
-            continue
-        dest = OUTPUT / f"weather_timeline_{tournament}.png"
-        plot_timeline(tournament, hours, matches, dest, args.today)
-        print(f"timeline {tournament} -> {dest.name}")
+        for folder in sorted(path for path in root.iterdir() if path.is_dir() and path.name.isdigit()):
+            if folder.name in seen:
+                continue
+            seen.add(folder.name)
+            hours, matches = stored_timeline(folder)
+            if hours.empty:
+                print(f"{folder.name}: no hourly weather")
+                continue
+            dest = OUTPUT / f"weather_timeline_{folder.name}.png"
+            plot_timeline(int(folder.name), hours, matches, dest, args.today)
+            print(f"timeline {folder.name} -> {dest.name}")
     compared = explore_frame()
     if compared.empty:
         raise SystemExit("no matches with both stats and weather")

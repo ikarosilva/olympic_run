@@ -1,0 +1,143 @@
+# Event archive
+
+Finished events are stored here once and then left alone. A later run does not rewrite a folder. `manifest.csv` records when each folder was frozen, how many rows each table has, the source, and the sha256 of the file. A test checks that the files still match those hashes.
+
+A running event is written to `la2028/output/live/<tournament_no>/` with the same tables. That folder is not committed. Each run builds `la2028/output/olympic_run.sqlite` from this archive plus the live folder (same table names). The SQLite file is not committed. It is included in the daily artifact.
+
+An event is written here only when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place. Status 9 is the state after PaymentPending. Adelaide 2025 (8137) is stored as 9. Missing values are blank. A blank is not a zero.
+
+CSV rows are sorted. Column order is fixed. Times inside these files are UTC. There is no fetch timestamp.
+
+Weather data by Open-Meteo.com (CC BY 4.0, https://open-meteo.com/).
+
+## tournament.csv
+
+One row. Source: VIS tournament list, plus the court from `la2028/data/venues.csv`.
+
+| Column | Unit | Meaning |
+|---|---|---|
+| tournament_no | VIS number | |
+| name | | VIS name |
+| type | VIS type code | 51 Elite, 52 Challenge, 54 Finals. Futures (53) are not stored |
+| gender | | `M` or `W` |
+| venue | | Court name from `venues.csv` |
+| city | | |
+| country | | Venue country, or the VIS country code when the venue has none |
+| lat | degrees, WGS84 | Court latitude |
+| lon | degrees, WGS84 | Court longitude |
+| start_date | calendar date | Main-draw start, as published by VIS. No clock |
+| end_date | calendar date | Main-draw end, as published by VIS. No clock |
+| status | VIS status | 7, 8, or 9 |
+| points_table | | Blank unless an estimate table applies. Itapema uses `beach_elite_2026_v1` |
+| points_status | | Blank, or `unverified` while that table is not confirmed by official VIS points |
+
+## teams.csv
+
+One row per team that has both player ids. Source: VIS `GetBeachTeamList`.
+
+| Column | Unit | Meaning |
+|---|---|---|
+| tournament_no | | |
+| team_key | | Sorted player-id pair, `lower-higher` |
+| player1_id | VIS player number | Lower id |
+| player2_id | VIS player number | Higher id |
+| team_name | | |
+| noc | | Federation code as VIS published it |
+| seed | | Blank. The stored team request does not include a seed |
+| final_place | place | VIS rank. Blank when missing. A rank of 0 is stored as blank |
+| vis_points | team points | Official `EarnedPointsTeam` when it is a positive integer. Blank until then. Zero is not treated as official |
+| est_points | team points | Estimate when `vis_points` is blank and a points table applies. Otherwise blank |
+| est_status | | `unverified` when `est_points` is filled from the Beach Elite table. Otherwise blank |
+
+## matches.csv
+
+One row per match. Source: VIS `GetBeachMatchList`.
+
+| Column | Unit | Meaning |
+|---|---|---|
+| tournament_no | | |
+| match_no | VIS match number | |
+| round | | VIS round name |
+| phase | | VIS round phase |
+| team_a_key | | Same key as `teams.team_key` |
+| team_b_key | | |
+| winner_key | | VIS winner when present. Otherwise the side with more sets on a closed match. Blank when the match is not closed or the sets are level |
+| sets_a | sets won | VIS match points. Rally-by-rally lines are not in the stored fields |
+| sets_b | sets won | |
+| start_time_utc | UTC | `YYYY-MM-DDTHH:MM:SSZ` from VIS `UtcDate` and `UtcTime` |
+| start_time_local | | Blank. The stored match list has UTC only |
+| court | | VIS court |
+| duration_min | minutes | Blank when VIS did not publish a duration |
+
+## match_team_stats.csv and match_player_stats.csv
+
+Source: VIS `GetBeachStatisticList`. Keyed by `tournament_no`, `match_no`, and `team_key`. The player table also has `player_id`.
+
+`stats_available` is `True` or `False`. An all-zero scout is missing, so the counting fields are blank and `stats_available` is `False`. A blank cell is not a zero. Counts are integers (actions, or rallies/matches/sets for the `nb*` fields).
+
+Counting columns, same order in both tables: `spikeTotal`, `spikePoint`, `spikeFault`, `spikeContinue`, `blockTotal`, `blockPoint`, `blockFault`, `blockContinue`, `serveTotal`, `servePoint`, `serveFault`, `serveContinue`, `receptionTotal`, `receptionFault`, `receptionContinue`, `digTotal`, `digExcellent`, `digFault`, `digContinue`, `setTotal`, `setFault`, `setContinue`, `pointTotal`, `attemptTotal`, `faultTotal`, `nbRallies`, `nbMatches`, `nbSets`.
+
+Team rows are the sum of the two players when both were scouted. `nbRallies` is not a usable rally count.
+
+## weather_hourly.csv
+
+One row per hour from the first match day through the last, at the court coordinate. Source: Open-Meteo historical archive. WBGT is computed here (Liljegren 2008, via thermofeel); it is not an Open-Meteo variable. Wind height is the Open-Meteo 10 m wind. The psychrometric wet bulb is Open-Meteo's `wet_bulb_temperature_2m`, not the Liljegren natural wet bulb.
+
+| Column | Unit | Meaning |
+|---|---|---|
+| tournament_no | | |
+| time_utc | UTC hour | `YYYY-MM-DDTHH:MM:SSZ` |
+| temperature_c | °C | Air temperature, 2 m |
+| relative_humidity_pct | % | Relative humidity, 2 m |
+| wind_speed_ms | m/s | Wind speed |
+| wind_height_m | m | 10 |
+| shortwave_radiation_w_m2 | W/m² | Shortwave radiation |
+| wet_bulb_c | °C | Psychrometric wet bulb, 2 m |
+| wbgt_c | °C | Modelled WBGT |
+| wbgt_status | | `computed`, or the reason it was not (for example `missing input`) |
+
+## match_weather.csv
+
+Weather at the match start, using the nearest UTC hour, plus the mean over the match when `duration_min` is known. The mean covers hours from the start hour up to, but not including, the hour after the match ends. When the duration is blank, the `*_mean` columns are blank.
+
+Columns: `tournament_no`, `match_no`, then the same weather columns as `weather_hourly.csv` (`time_utc` is the chosen hour), then `duration_min`, `temperature_c_mean`, `relative_humidity_pct_mean`, `wind_speed_ms_mean`, `wet_bulb_c_mean`, `wbgt_c_mean`. Units match the hourly table. Means use the same precision as the hourly values.
+
+## manifest.csv
+
+| Column | Meaning |
+|---|---|
+| tournament_no | |
+| frozen_date | Calendar date the folder was first written. Not a fetch time |
+| source | `VIS`, or `VIS, Open-Meteo` when the folder has weather rows |
+| `<table>_rows` | Data rows, not counting the header |
+| `<table>_sha256` | SHA-256 of the file bytes |
+
+## SQLite
+
+`la2028/output/olympic_run.sqlite` is rebuilt every run and then deleted and written again, so it has no leftover rows. Blank CSV cells become NULL. Integer and decimal strings become numbers. `team_key` stays text. A live tournament is omitted when that number is already frozen. Indexes: `tournament_no`, `match_no`, `team_key` (and `team_a_key`, `team_b_key`, `winner_key`, `player_id` where that column exists).
+
+Win rate by team and temperature band, using the temperature at the start hour. A team is the winner when `winner_key` matches. Bands are under 20 °C, 20–25, 25–30, and 30 or above.
+
+```sql
+WITH sides AS (
+    SELECT team_a_key AS team_key, winner_key, match_no, tournament_no FROM matches
+    UNION ALL
+    SELECT team_b_key, winner_key, match_no, tournament_no FROM matches
+)
+SELECT
+    s.team_key,
+    CASE
+        WHEN w.temperature_c < 20 THEN '<20'
+        WHEN w.temperature_c < 25 THEN '20-25'
+        WHEN w.temperature_c < 30 THEN '25-30'
+        ELSE '>=30'
+    END AS temperature_band_c,
+    AVG(CASE WHEN s.winner_key = s.team_key THEN 1.0 ELSE 0.0 END) AS win_rate,
+    COUNT(*) AS matches
+FROM sides s
+JOIN match_weather w
+  ON w.tournament_no = s.tournament_no AND w.match_no = s.match_no
+WHERE w.temperature_c IS NOT NULL AND s.winner_key IS NOT NULL
+GROUP BY s.team_key, temperature_band_c
+ORDER BY s.team_key, temperature_band_c;
+```
