@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 import colors
+import names
 import ranking
 import rules
 
@@ -150,14 +151,16 @@ def _latest_estimated(results: pd.DataFrame, team_key: str) -> bool:
     return bool(value) if pd.notna(value) else False
 
 
-def _end_label(row: dict) -> str:
+def _end_label(row: dict, mapping: dict[str, str] | None = None) -> str:
     needed = int(row["min_events"]) if row.get("min_events") else rules.MIN_RANKING_EVENTS
-    return (f"{row['team_name']} ({row['noc']}) {int(row['points']):,} pts, "
+    team = names.short_team(row["team_name"], mapping)
+    return (f"{team} ({row['noc']}) {int(row['points']):,} pts, "
             f"{int(row['n_events'])}/{needed} events")
 
 
-def _team_label(row: dict) -> str:
-    text = f"{row['team_name']} {row['noc']}  {int(row['points'])} pts, {int(row['n_events'])} ev"
+def _team_label(row: dict, mapping: dict[str, str] | None = None) -> str:
+    team = names.short_team(row["team_name"], mapping)
+    text = f"{team} {row['noc']}  {int(row['points'])} pts, {int(row['n_events'])} ev"
     if row["status"] == "qualifier":
         return f"{int(row['place'])}. {text}"
     if row["status"] == "noc_cap":
@@ -171,15 +174,28 @@ def _team_label(row: dict) -> str:
     return text
 
 
-def _roster_text(teams: list[dict]) -> str:
+def _label_map(*groups) -> dict[str, str]:
+    """One short name per player, shared by every label on this figure."""
+    found = []
+    for group in groups:
+        for item in group or []:
+            if isinstance(item, str):
+                found.extend(names.player_names(item))
+            else:
+                found.extend(names.player_names(item.get("team_name", "")))
+    return names.short_map(found)
+
+
+def _roster_text(teams: list[dict], mapping: dict[str, str] | None = None) -> str:
     """Two columns of 'Name (NOC)' grouped by the event they are playing."""
     blocks = []
     by_event: dict[str, list[str]] = {}
     for team in teams:
-        by_event.setdefault(team["event"], []).append(f"{team['team_name']} ({team['noc']})")
-    for event, names in by_event.items():
-        mid = (len(names) + 1) // 2
-        left, right = names[:mid], names[mid:]
+        label = names.short_team(team["team_name"], mapping)
+        by_event.setdefault(team["event"], []).append(f"{label} ({team['noc']})")
+    for event, labels in by_event.items():
+        mid = (len(labels) + 1) // 2
+        left, right = labels[:mid], labels[mid:]
         rows = [f"Playing now ({_label(event)})"]
         for i, name in enumerate(left):
             other = right[i] if i < len(right) else ""
@@ -258,6 +274,13 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
                 show.append(row)
 
     dates = [d for d in ranking.window_dates(results, gender) if d <= today]
+    on_court = [team for team in (playing or []) if team.get("gender") == gender]
+    quota_rows = [
+        {"team_name": quota.team_name}
+        for quota in quotas
+        if quota.gender == gender and quota.awarded_on <= today
+    ]
+    label_map = _label_map(show, on_court, quota_rows)
     palette = colors.load_assigned()
     ys_all = []
     color_of: dict[str, object] = {}
@@ -291,11 +314,11 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
             style["marker"] = "o"
             style["markerfacecolor"] = "none"
             style["markeredgewidth"] = 1.6
-        ax.plot(xs, ys, color=colour, label=_team_label(row), zorder=3, **style)
+        ax.plot(xs, ys, color=colour, label=_team_label(row, label_map), zorder=3, **style)
         if estimated and not single:
             ax.plot([xs[-1]], [ys[-1]], linestyle="None", marker="o", color=colour,
                     markerfacecolor="none", markeredgewidth=1.6, markersize=8, zorder=4)
-        label = _end_label(row) + (" est." if estimated else "")
+        label = _end_label(row, label_map) + (" est." if estimated else "")
         ax.annotate(label, xy=(xs[-1], ys[-1]), xytext=(6, 0),
                     textcoords="offset points", fontsize=7, color=colour, va="center",
                     ha="left", annotation_clip=False)
@@ -304,7 +327,6 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ax, results, live_ranges or [], gender, today, best_n, color_of,
     ))
 
-    on_court = [team for team in (playing or []) if team.get("gender") == gender]
     drawn = {row["team_key"] for row in show}
     fresh = [team for team in on_court if team["team_key"] not in drawn]
     if fresh:
@@ -380,7 +402,10 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
              fontsize=9.5, va="top")
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
-    named = [f"{q.team_name} ({q.noc})" for q in quotas if q.gender == gender and q.awarded_on <= today]
+    named = [
+        f"{names.short_team(q.team_name, label_map)} ({q.noc})"
+        for q in quotas if q.gender == gender and q.awarded_on <= today
+    ]
     named.append(f"{rules.HOST_NOC} host place")
     # The roster sits in the bottom margin, outside the axes, so it cannot cover events.
     roster_h = 0.02 + 0.012 * max((len(on_court) + 1) // 2, 0)
@@ -388,7 +413,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     fig.text(0.01, 0.012, "Already qualified, outside this race: " + "; ".join(named),
              fontsize=8, color="0.25", va="bottom")
     if on_court:
-        fig.text(0.012, 0.032, _roster_text(on_court), fontsize=6.5, family="monospace", va="bottom",
+        fig.text(0.012, 0.032, _roster_text(on_court, label_map), fontsize=6.5, family="monospace", va="bottom",
                  bbox=dict(boxstyle="round", facecolor="white", edgecolor="tab:blue", alpha=0.94))
     fig.tight_layout(rect=(0, bottom, 1, top))
     return fig
