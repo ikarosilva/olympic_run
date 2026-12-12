@@ -101,7 +101,8 @@ drop the header for those). Public but undocumented: cache responses and keep re
   `python la2028/update.py --reassign-colors` is the only run that recolours a
   country already in the file. White and any colour below contrast 3:1 on white
   (WCAG 2.1 non-text) is left out. Two teams from one country share the colour
-  and take different line styles. The name stays on the line.
+  and take different line styles. The timeline shows a rank number, not a name.
+  Names are in the table beside it.
 - Both this plot and the timeline mark the calendar as published through the last counting event
   (`ranking.last_published_counting_end`). A later non-counting event, such as the U21 world
   championships on 31 Oct 2027 (VIS type 13), does not move that date.
@@ -119,9 +120,12 @@ drop the header for those). Public but undocumented: cache responses and keep re
    only while it can still reach the main draw). A finished team has floor = ceiling
    = its place. Points for those places are filled only when that format's table is
    verified. beach_elite_2026_v1 is unverified, so the places are filled and the
-   points stay blank in the stored estimates. The race plot still draws a team
-   whose place is already decided, at that table's team points, labelled est.
-   Those points are not official and are not used in the ranking. An unknown
+   points stay blank in the stored estimates. The race plot still draws a decided
+   place at that table's team points. Teams tied at the same points and date are
+   one marker ("17th x8 - 390 est."). A team on their own line is marked with a
+   rank number. While the table is unverified the line is dashed, the marker is
+   hollow, and the table points end in "est." Those points are not official and
+   are not used in the ranking. An unknown
    structure still records a place for teams already
    out, with no floor or ceiling. Official rank and points replace the estimate
    when the draw is final.]

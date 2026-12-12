@@ -95,6 +95,22 @@ def test_a_hyphen_or_apostrophe_at_the_cut_is_dropped():
     assert names.short_name("Abcde'fghij") == "Abcde."
 
 
+def test_capogrosso_brothers_keep_the_initial():
+    """GetBeachTeamList 9582, team 3178215. The team Name is the label.
+
+    Player 1 last name is stored as "Capogrosso N." and player 2 as "Capogrosso".
+    The seven-character cut used to drop both initials, so the label was
+    "Capogrosso./Capogrosso.".
+    """
+    team = {
+        "team_name": "Capogrosso N./Capogrosso T.",
+        "player1_first": "Nicolás", "player1_last": "Capogrosso N.",
+        "player2_first": "Tomas", "player2_last": "Capogrosso",
+    }
+    assert names.team_text(team) == "Capog. N./Capog. T."
+    assert names.team_text({"team_name": "Capogrosso N./Capogrosso T."}) == "Capog. N./Capog. T."
+
+
 def test_a_shared_surname_grows_from_the_first_name():
     left = {
         "team_name": "A. Silva/B. Silva",

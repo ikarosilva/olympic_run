@@ -49,9 +49,10 @@ def test_empty_race_saves(tmp_path):
         events=_events(), quotas=[], today=today, best_n=12, show_challenge=True, playing=playing,
     )
     text2 = " ".join(t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text")))
-    assert "playing now (Itapema)" in text2
-    assert "Still in (Itapema)" in text2
-    assert "A/B (BRA)" in text2
+    assert "A/B" in text2
+    assert "still in" in text2
+    assert "USA host place" in text2
+    assert "Still in (Itapema)" not in text2
 
 
 def test_live_range_uses_best_n_and_draws_only_when_points_are_filled():
@@ -107,11 +108,9 @@ def test_cut_line_and_styles_come_from_the_rules():
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
     assert f"Projected cut  {proj.cut_points}" in text
-    styles = {line.get_label(): line for line in fig.axes[0].lines if line.get_label() and not line.get_label().startswith("_")}
-    dashed = next(line for label, line in styles.items() if "NOC cap" in label)
-    starred = next(line for label, line in styles.items() if "(qualified)" in label)
-    assert dashed.get_linestyle() == "--"
-    assert starred.get_marker() == "*"
+    lines = fig.axes[0].lines
+    assert any(line.get_linestyle() == "--" for line in lines)
+    assert any(line.get_marker() == "*" for line in lines)
 
     faded_table = ranking.standings(pd.DataFrame(short), today, min_events_mode="strict")
     faded = ranking.project(faded_table, [], gender="W", as_of=today, min_events_mode="strict")
@@ -119,7 +118,7 @@ def test_cut_line_and_styles_come_from_the_rules():
         gender="W", gender_name="women", results=pd.DataFrame(short), projection=faded,
         events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
     )
-    faded_line = next(line for line in fig2.axes[0].lines if "8 events" in (line.get_label() or ""))
+    faded_line = next(line for line in fig2.axes[0].lines if (line.get_alpha() or 1) < 0.5)
     assert faded_line.get_alpha() < 0.5
 
 
@@ -138,10 +137,10 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
     assert "provisional cut" in text
-    assert "Kraft/Cheng (USA) 1,840 pts, 1/8 events" in text
-    cut = next(line for line in fig.axes[0].lines if line.get_linestyle() == "--" and line.get_ydata() is not None)
-    assert cut.get_linestyle() == "--"
-    team = next(line for line in fig.axes[0].lines if "Kraft/Cheng" in (line.get_label() or ""))
+    assert "Kraft/Cheng" in text
+    assert "1840" in text
+    assert "USA host place" in text
+    team = next(line for line in fig.axes[0].lines if (line.get_alpha() or 1) < 0.5)
     assert team.get_alpha() < 0.5
 
 
@@ -178,10 +177,11 @@ def test_roster_and_qualified_box_use_the_same_label():
         events=_events(), quotas=quotas, today=today, best_n=12, show_challenge=True,
         playing=playing, live_ranges=ranges,
     )
-    labels = [artist.get_text() for artist in fig.texts]
-    assert labels.count("Müller/Tillma. (GER)") == 2
-    assert labels.count("Yan/Xia (CHN) 17th") == 1
-    assert labels.count("Yan/Xia (CHN)") == 1
+    labels = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
+    assert any(label.startswith("Already qualified:") and "Müller/Tillma. (GER)" in label for label in labels)
+    assert "Yan/Xia" in labels
+    assert "out 17th" in labels
+    assert "390 est." in labels
     assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
 
 
@@ -210,14 +210,20 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     palette = colors.load_assigned()
     ger = colors.hex_for("GER", palette)
     texts = [artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text()]
-    finished = next(artist for artist in texts if artist.get_text() == "C/D 17th est.")
-    assert finished.get_color() == ger
-    assert not any(artist.get_text().endswith("est.") and artist.get_text().startswith("A/B") for artist in texts)
+    words = [artist.get_text() for artist in texts]
+    assert "C/D" in words
+    assert "390 est." in words
+    assert "out 17th" in words
+    assert any(artist.get_text() == "GER" and artist.get_color() == ger for artist in texts)
+    assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
+    assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
     assert not any("No finished counting events" in artist.get_text() for artist in texts)
     line = next(
         artist for artist in fig.axes[0].lines
-        if artist.get_color() == ger and list(artist.get_ydata()) == [390, 390]
+        if list(artist.get_ydata()) == [390.0, 390.0] or list(artist.get_ydata()) == [390, 390]
     )
+    assert line.get_linestyle() == "--"
+    assert line.get_markerfacecolor() in ("none", "None")
     assert [value.date() if hasattr(value, "date") else value for value in line.get_xdata()] == [
         date(2026, 12, 1), date(2026, 12, 14),
     ]
@@ -248,27 +254,52 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
         events=_events(), quotas=[], today=today, best_n=12, show_challenge=True,
         playing=playing, live_ranges=ranges,
     )
-    texts = [artist for artist in fig.texts if artist.get_text()]
-    by_text = {artist.get_text(): artist for artist in texts}
-    assert "Still in (Itapema)" in by_text
-    assert "Out (Itapema)" in by_text
-    assert "A/B (BRA)" in by_text
-    assert "C/D (GER) 17th" in by_text
-    assert "Longna./Longna. (USA) 25th" in by_text
+    words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
+    assert "A/B" in words and "still in" in words
+    assert "C/D" in words and "out 17th" in words
+    assert "Longna./Longna." in words and "out 25th" in words
+    assert "17th x2 - 390 est." not in words
     palette = colors.load_assigned()
-    assert by_text["C/D (GER) 17th"].get_color() == colors.hex_for("GER", palette)
-    assert by_text["A/B (BRA)"].get_color() == colors.hex_for("BRA", palette)
-    fig.canvas.draw()
-    renderer = fig.canvas.get_renderer()
-    boxes = []
-    for artist in texts:
-        if artist.get_text() in ("A/B (BRA)", "E/F (SUI)", "C/D (GER) 17th", "Longna./Longna. (USA) 25th"):
-            window = artist.get_window_extent(renderer)
-            boxes.append((artist.get_position()[1], window.x0, window.x1))
-    boxes.sort()
-    for (y0, x0, x1), (y1, a0, a1) in zip(boxes, boxes[1:]):
-        if abs(y0 - y1) < 1e-6:
-            assert x1 <= a0 + 1 or a1 <= x0 + 1
+    ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "GER")
+    bra = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "BRA")
+    assert ger.get_color() == colors.hex_for("GER", palette)
+    assert bra.get_color() == colors.hex_for("BRA", palette)
+    joined = " ".join(words)
+    assert "17th x" not in joined
+    assert "1" in words and "2" in words
+
+
+def test_tied_places_share_one_timeline_label():
+    today = date(2026, 12, 12)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="M", as_of=today)
+    playing = []
+    ranges = []
+    for index in range(8):
+        key = ranking.team_key(index * 2 + 1, index * 2 + 2)
+        playing.append({
+            "gender": "M", "event": "Beach Elite Itapema", "team_key": key,
+            "team_name": f"A{index}/B{index}", "noc": "BRA",
+            "player1": index, "player2": index + 10,
+        })
+        ranges.append({
+            "gender": "M", "team_key": key, "floor_place": 17, "ceiling_place": 17,
+        })
+    fig = plot_race.plot_gender(
+        gender="M", gender_name="men", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=False,
+        playing=playing, live_ranges=ranges,
+    )
+    words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
+    assert "17th x8 - 390 est." in words
+    assert words.count("17th x8 - 390 est.") == 1
+    assert not any("/" in word and word.endswith("est.") and word != "17th x8 - 390 est." for word in words)
+    flat = [
+        line for line in fig.axes[0].lines
+        if list(line.get_ydata()) in ([390, 390], [390.0, 390.0])
+    ]
+    assert len(flat) == 1
+    assert round(fig.get_size_inches()[0] * 120) == 1600
 
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):

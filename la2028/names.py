@@ -16,7 +16,10 @@ or by the first name when the last name is empty.
 A label longer than seven characters keeps the first six and a dot. The
 count is Unicode code points. If the cut ends on a space, hyphen or
 apostrophe, that character is dropped before the dot ("Marie-Sara" is
-"Marie."). Data files keep the full name. Every box and line uses team_text.
+"Marie."). A "Surname I." longer than seven characters keeps the initial,
+because that is the only difference between two players who share a surname.
+The surname is cut to five letters and a dot: "Capogrosso N." is "Capog. N."
+Data files keep the full name. Every box and line uses team_text.
 """
 from __future__ import annotations
 
@@ -24,6 +27,8 @@ import re
 
 _INITIAL = re.compile(r"[A-Za-z](?:\.[A-Za-z])*\.?")
 _CUT_ENDS = " -'\u2019"
+# "Capogrosso N." or "Sinisalo, S.": the initial is the part the seven-character cut would drop.
+_TRAILING_INITIAL = re.compile(r"^(?P<surname>.+?)[,\s]+(?P<initial>[A-Za-z])\.$")
 
 
 def normalize(name: str | None) -> str:
@@ -74,9 +79,22 @@ def display_name(part: str | None, first: str | None = None, last: str | None = 
     return normalize(part)
 
 
+def _with_initial(surname: str, initial: str, extra: int) -> str:
+    """Five letters of the surname, a dot, and the initial. `extra` lengthens the stem."""
+    stem_len = 5 + max(0, int(extra))
+    if len(surname) <= stem_len:
+        stem = surname
+    else:
+        stem = surname[:stem_len].rstrip(_CUT_ENDS) + "."
+    return f"{stem} {initial}."
+
+
 def short_name(name: str, extra: int = 0) -> str:
     """One player. `extra` is how many characters past the usual six."""
     text = normalize(name)
+    trailing = _TRAILING_INITIAL.match(text)
+    if trailing and len(text) > 7:
+        return _with_initial(trailing.group("surname"), trailing.group("initial"), extra)
     if len(text) <= 7:
         return text
     stem = 6 + max(0, int(extra))
