@@ -18,6 +18,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import colors
 import ranking
 import rules
 
@@ -257,11 +258,12 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
                 show.append(row)
 
     dates = [d for d in ranking.window_dates(results, gender) if d <= today]
-    cmap = plt.get_cmap("tab20")
+    palette = colors.load_assigned()
     ys_all = []
     color_of: dict[str, object] = {}
+    used_styles: dict[str, set[str]] = {}
     single = len(dates) < 2
-    for i, row in enumerate(show):
+    for row in show:
         if not dates:
             break
         first = None
@@ -279,7 +281,8 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ys_all.extend(ys)
         faded = projection.mode == "provisional" and _off_track(row)
         style = _style(row["status"], single, faded=faded)
-        colour = cmap(i % 20)
+        colour = colors.hex_for(row["noc"], palette)
+        style["linestyle"] = colors.linestyle_for(row["noc"], style["linestyle"], used_styles)
         color_of[row["team_key"]] = colour
         estimated = _latest_estimated(results, row["team_key"])
         if estimated and single:

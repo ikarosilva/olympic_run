@@ -1,0 +1,69 @@
+country_code,color_name,hex,source
+ARG,sky blue,#74ACDF,https://en.wikipedia.org/wiki/Flag_of_Argentina
+ARG,yellow,#F6B40E,https://en.wikipedia.org/wiki/Flag_of_Argentina
+ARG,brown,#85340A,https://en.wikipedia.org/wiki/Flag_of_Argentina
+AUS,blue,#001B69,https://en.wikipedia.org/wiki/Flag_of_Australia
+AUS,red,#E50027,https://en.wikipedia.org/wiki/Flag_of_Australia
+AUS,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Australia
+AUT,red,#C8102E,https://en.wikipedia.org/wiki/Flag_of_Austria
+AUT,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Austria
+BRA,green,#009440,https://en.wikipedia.org/wiki/Flag_of_Brazil
+BRA,yellow,#FFCB00,https://en.wikipedia.org/wiki/Flag_of_Brazil
+BRA,blue,#302681,https://en.wikipedia.org/wiki/Flag_of_Brazil
+BRA,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Brazil
+CAN,red,#EF3340,https://en.wikipedia.org/wiki/Flag_of_Canada
+CAN,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Canada
+CAN,red (Federal Identity Program),#FF0000,https://en.wikipedia.org/wiki/Flag_of_Canada
+CHI,blue,#0039A6,https://en.wikipedia.org/wiki/Flag_of_Chile
+CHI,red,#D52B1E,https://en.wikipedia.org/wiki/Flag_of_Chile
+CHI,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Chile
+CHN,red,#EE1C25,https://en.wikipedia.org/wiki/Flag_of_China
+CHN,yellow,#FFFF00,https://en.wikipedia.org/wiki/Flag_of_China
+ESP,flag red,#AD1519,https://en.wikipedia.org/wiki/Flag_of_Spain
+ESP,gualda yellow,#FABD00,https://en.wikipedia.org/wiki/Flag_of_Spain
+FRA,blue,#000091,https://en.wikipedia.org/wiki/Flag_of_France
+FRA,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_France
+FRA,red,#E1000F,https://en.wikipedia.org/wiki/Flag_of_France
+GER,black,#000000,https://en.wikipedia.org/wiki/Flag_of_Germany
+GER,red,#D00000,https://en.wikipedia.org/wiki/Flag_of_Germany
+GER,gold,#FFCE00,https://en.wikipedia.org/wiki/Flag_of_Germany
+ISR,blue,#0038B8,https://en.wikipedia.org/wiki/Flag_of_Israel
+ISR,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Israel
+ITA,fern green,#008C45,https://en.wikipedia.org/wiki/Flag_of_Italy
+ITA,bright white,#F4F5F0,https://en.wikipedia.org/wiki/Flag_of_Italy
+ITA,flame scarlet,#CD212A,https://en.wikipedia.org/wiki/Flag_of_Italy
+LAT,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Latvia
+LAT,carmine (digital),#9D2235,https://en.wikipedia.org/wiki/Flag_of_Latvia
+LAT,carmine (textile),#77353D,https://en.wikipedia.org/wiki/Flag_of_Latvia
+LTU,yellow,#FDB913,https://en.wikipedia.org/wiki/Flag_of_Lithuania
+LTU,green,#006A44,https://en.wikipedia.org/wiki/Flag_of_Lithuania
+LTU,red,#C1272D,https://en.wikipedia.org/wiki/Flag_of_Lithuania
+MAR,bright red,#B7312C,https://en.wikipedia.org/wiki/Flag_of_Morocco
+MAR,palm green,#006341,https://en.wikipedia.org/wiki/Flag_of_Morocco
+NED,bright vermilion,#AD1D25,https://en.wikipedia.org/wiki/Flag_of_the_Netherlands
+NED,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_the_Netherlands
+NED,cobalt blue,#1E4785,https://en.wikipedia.org/wiki/Flag_of_the_Netherlands
+NOR,deep red,#BA0C2F,https://en.wikipedia.org/wiki/Flag_of_Norway
+NOR,dark blue,#00205B,https://en.wikipedia.org/wiki/Flag_of_Norway
+NOR,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Norway
+PAR,red,#ED1C24,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+PAR,yellow,#FFF108,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+PAR,green,#00A651,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+PAR,brown,#885321,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+PAR,khaki,#B2A336,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+PAR,black,#000000,https://en.wikipedia.org/wiki/Flag_of_Paraguay
+QAT,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Qatar
+QAT,maroon,#8A1538,https://en.wikipedia.org/wiki/Flag_of_Qatar
+RUS,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_Russia
+RUS,blue,#0032A0,https://en.wikipedia.org/wiki/Flag_of_Russia
+RUS,red,#DA291C,https://en.wikipedia.org/wiki/Flag_of_Russia
+SUI,red,#FF0000,https://en.wikipedia.org/wiki/Flag_of_Switzerland
+SWE,blue (NCS),#005583,https://en.wikipedia.org/wiki/Flag_of_Sweden
+SWE,blue (Pantone),#004B87,https://en.wikipedia.org/wiki/Flag_of_Sweden
+SWE,yellow (NCS),#FFC200,https://en.wikipedia.org/wiki/Flag_of_Sweden
+SWE,yellow (Pantone),#FFCD00,https://en.wikipedia.org/wiki/Flag_of_Sweden
+UKR,strong azure,#0057B7,https://en.wikipedia.org/wiki/Flag_of_Ukraine
+UKR,yellow,#FFD700,https://en.wikipedia.org/wiki/Flag_of_Ukraine
+USA,Old Glory red,#BF0A30,https://en.wikipedia.org/wiki/Flag_of_the_United_States
+USA,Old Glory blue,#00205B,https://en.wikipedia.org/wiki/Flag_of_the_United_States
+USA,white,#FFFFFF,https://en.wikipedia.org/wiki/Flag_of_the_United_States
