@@ -1,12 +1,18 @@
 # Event archive
 
-Finished counting events are stored here once and then left alone. The main draw must start on or after 1 Dec 2026. Beach Elite, Challenge, World Series, World Championships and BPT Finals are stored, both genders, and only once both draws of that stop are finished. Futures are not stored. A later run does not rewrite a folder. `manifest.csv` records when each folder was frozen, how many rows each table has, the source, and the sha256 of the file. A test checks that the files still match those hashes.
+These files live on the `data` branch, not on `main`. The freeze job writes them. Nobody edits that branch by hand.
+
+A counted event (Worlds, Beach Elite, Challenge, and World Series while `COUNT_WORLD_SERIES` is on) is stored once its main draw has started on or after 1 Dec 2026 and the draw is final: VIS status 7, 8 or 9, and every main-draw team has `EarnedPointsTeam`. Men and women are separate tournaments and are frozen on their own. Futures are not stored. A draw that is not final yet is skipped and tried again on the next run.
+
+Files already frozen are never modified or deleted. If a later VIS response differs, the new bytes go under `<tournament_no>/revisions/<YYYY-MM-DD>/` with their own `manifest.csv`. The original folder stays. The job summary lists the files, how many rows changed, and the old and new points for each team. If nothing differs, nothing is written.
+
+`manifest.csv` in this directory records when each folder was first frozen, how many rows each table has, the source, and the sha256 of the file. A test checks that the files still match those hashes. A revision manifest is only about that dated copy.
 
 Itapema (9582 men, 9583 women) is the first stop. Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 started before 1 Dec 2026 and were men only, so they are not in this archive. Those four can be rebuilt from VIS if they are ever needed.
 
 A running event is written to `la2028/output/live/<tournament_no>/` with the same tables. That folder is not committed. Each run builds `la2028/output/olympic_run.sqlite` from this archive plus the live folder (same table names). The SQLite file is not committed. It is included in the daily artifact.
 
-An event is written here only when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place, and the other gender of the same stop is finished too. Status 9 is the state after PaymentPending. Missing values are blank. A blank is not a zero.
+An event is written here only when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has `EarnedPointsTeam`. Status 9 is the state after PaymentPending. Missing values are blank. A blank is not a zero. Birth dates, emails and phone numbers are refused and are not stored.
 
 CSV rows are sorted. Column order is fixed. Times inside these files are UTC. There is no fetch timestamp.
 

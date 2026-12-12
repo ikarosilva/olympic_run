@@ -1,9 +1,12 @@
 """The archive is written once. A later run must not rewrite a frozen file."""
+import csv
 import sqlite3
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 import archive
 
@@ -175,3 +178,164 @@ def test_entry_status_is_set_for_every_row():
     assert by_name["Reserve"]["final_place"] == ""
     assert by_name["Out"]["entry_status"] == "withdrawn"
     assert by_name["Out"]["final_place"] == ""
+
+
+def test_final_requires_a_finished_status_and_points_on_every_main_draw_team():
+    ready = {"isInMainDraw": 1, "earnedPointsTeam": 200}
+    missing = {"isInMainDraw": 1, "earnedPointsTeam": None}
+    assert archive.event_is_final(6, [ready]) is False
+    assert archive.event_is_final(7, [ready, missing]) is False
+    assert archive.event_is_final(8, [ready, {"isInMainDraw": 0, "earnedPointsTeam": None}]) is True
+
+
+def _stored(number: int, points, name: str = "A/B") -> dict:
+    tables = {key: [] for key in archive.TABLES}
+    tables["tournament"] = [{
+        "tournament_no": number, "name": "Elite", "type": 51, "gender": "W", "status": 8,
+        "start_date": "2026-12-10", "end_date": "2026-12-13",
+    }]
+    tables["teams"] = [{
+        "tournament_no": number, "team_key": "1-2", "player1_id": 1, "player2_id": 2,
+        "team_name": name, "noc": "BRA", "entry_status": "main_draw", "seed": "",
+        "final_place": 1, "vis_points": points, "est_points": "", "est_status": "",
+    }]
+    return tables
+
+
+def _snapshot(root):
+    return {path.relative_to(root).as_posix(): path.read_bytes()
+            for path in root.rglob("*") if path.is_file()}
+
+
+def test_freeze_writes_the_files_and_the_manifest_hashes(tmp_path):
+    event = _draw(51, "W", date(2026, 12, 10), 8, name="Elite")
+    tables = _stored(51, 100, name="Ana/Bia")
+
+    def load(item, today, venues):
+        return tables, True
+
+    result = archive.sync_archive(
+        [event], date(2026, 12, 12), root=tmp_path, venues=pd.DataFrame(), load=load,
+    )
+    assert result.actions[0]["kind"] == "freeze"
+    for name in archive.TABLES:
+        assert (tmp_path / "51" / f"{name}.csv").is_file()
+    rows = list(csv.DictReader((tmp_path / "manifest.csv").open(encoding="utf-8")))
+    assert len(rows) == 1
+    for name in archive.TABLES:
+        payload = (tmp_path / "51" / f"{name}.csv").read_bytes()
+        assert rows[0][f"{name}_sha256"] == archive.sha256_bytes(payload)
+    assert archive.verify(tmp_path) == []
+
+
+def test_a_second_run_with_the_same_vis_data_writes_nothing(tmp_path):
+    event = _draw(51, "W", date(2026, 12, 10), 8, name="Elite")
+    tables = _stored(51, 100)
+
+    def load(item, today, venues):
+        return tables, True
+
+    kwargs = {"root": tmp_path, "venues": pd.DataFrame(), "load": load}
+    archive.sync_archive([event], date(2026, 12, 12), **kwargs)
+    before = _snapshot(tmp_path)
+    result = archive.sync_archive([event], date(2026, 12, 13), **kwargs)
+    assert result.actions == []
+    assert "unchanged" in result.summary
+    assert _snapshot(tmp_path) == before
+    assert not (tmp_path / "51" / "revisions").exists()
+
+
+def test_changed_points_are_a_revision_and_the_original_stays(tmp_path):
+    event = _draw(51, "W", date(2026, 12, 10), 8, name="Elite")
+    state = {"points": 100}
+
+    def load(item, today, venues):
+        return _stored(51, state["points"], name="Ana/Bia"), True
+
+    kwargs = {"root": tmp_path, "venues": pd.DataFrame(), "load": load}
+    archive.sync_archive([event], date(2026, 12, 12), **kwargs)
+    original = (tmp_path / "51" / "teams.csv").read_bytes()
+    state["points"] = 80
+    result = archive.sync_archive([event], date(2026, 12, 20), **kwargs)
+    assert (tmp_path / "51" / "teams.csv").read_bytes() == original
+    revision = tmp_path / "51" / "revisions" / "2026-12-20"
+    assert (revision / "teams.csv").is_file()
+    assert (revision / "manifest.csv").is_file()
+    text = (revision / "teams.csv").read_text(encoding="utf-8")
+    assert "80" in text
+    assert "Ana/Bia" in result.summary
+    assert "100" in result.summary and "80" in result.summary
+    assert "teams.csv" in result.summary
+    path = archive.build_sqlite(tmp_path / "olympic_run.sqlite",
+                                archive_root=tmp_path, live_root=tmp_path / "live")
+    connection = sqlite3.connect(path)
+    stored = connection.execute("SELECT vis_points FROM teams").fetchone()[0]
+    assert stored == 100
+    connection.close()
+
+
+def test_the_path_guard_rejects_escape_wrong_type_and_large_files(tmp_path):
+    archive.guard_staged(["la2028/data/archive/README.md"], root=None)
+    with pytest.raises(ValueError):
+        archive.guard_staged(["la2028/output/race_women.png"])
+    with pytest.raises(ValueError):
+        archive.guard_staged(["la2028/data/archive/51/notes.txt"])
+    big = tmp_path / "la2028" / "data" / "archive" / "big.csv"
+    big.parent.mkdir(parents=True)
+    big.write_bytes(b"x" * (archive.MAX_ARCHIVE_BYTES + 1))
+    with pytest.raises(ValueError):
+        archive.guard_staged(["la2028/data/archive/big.csv"], root=tmp_path)
+
+
+def test_a_birth_date_column_is_refused():
+    with pytest.raises(ValueError):
+        archive.render_csv([{"birth_date": "2000-01-01"}], ["team_key", "birth_date"])
+
+
+def test_only_counted_events_from_1_dec_2026_are_frozen(tmp_path):
+    called = []
+
+    def load(item, today, venues):
+        called.append(item.no)
+        return _stored(item.no, 10), True
+
+    futures = SimpleNamespace(
+        no=53, name="Futures", type=53, gender="W", status=8,
+        start=date(2026, 12, 2), end=date(2026, 12, 5), country="BR",
+    )
+    early = _draw(11, "W", date(2026, 11, 30), 8, name="November Elite")
+    elite = _draw(51, "W", date(2026, 12, 10), 8, name="Elite")
+    archive.sync_archive(
+        [futures, early, elite], date(2026, 12, 14),
+        root=tmp_path, venues=pd.DataFrame(), load=load,
+    )
+    assert called == [51]
+    assert (tmp_path / "51" / "tournament.csv").is_file()
+    assert not (tmp_path / "53").exists()
+    assert not (tmp_path / "11").exists()
+
+
+def test_the_workflow_lets_only_the_freeze_job_write():
+    import re
+    text = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "update.yml").read_text(
+        encoding="utf-8",
+    )
+    assert "pull_request" not in text
+    head, _, jobs = text.partition("\njobs:")
+    assert "contents: read" in head
+    assert "contents: write" not in head
+    blocks = re.split(r"\n  (?=[A-Za-z0-9_-]+:)", jobs)
+    freeze = [block for block in blocks if block.startswith("freeze:")]
+    assert len(freeze) == 1
+    assert "contents: write" in freeze[0]
+    assert "pages:" not in freeze[0]
+    assert "id-token:" not in freeze[0]
+    for block in blocks:
+        if block.startswith("freeze:"):
+            continue
+        assert "contents: write" not in block
+    for line in text.splitlines():
+        if "uses:" not in line:
+            continue
+        token = line.split("uses:", 1)[1].strip().split()[0]
+        assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}", token)

@@ -30,6 +30,25 @@ jobs:
         with:
           persist-credentials: false
 
+      # Read-only. A missing branch is fine: the build falls back to VIS.
+      - name: Look for the data branch
+        id: has_data
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" data >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the data branch
+        if: steps.has_data.outputs.exists == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: data
+          path: frozen-data
+          persist-credentials: false
+
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -56,6 +75,8 @@ jobs:
         run: python -m pytest la2028/tests
 
       - name: Rebuild the LA28 outputs
+        env:
+          ARCHIVE_ROOT: ${{ github.workspace }}/frozen-data/la2028/data/archive
         run: python la2028/update.py
 
       - name: Compare with the official ranking
@@ -122,3 +143,115 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Writes the archive and nothing else. It waits for update so a failed test
+  # run does not commit, and so the VIS cache from that job can be restored.
+  # Deploy is unchanged. GITHUB_TOKEN pushes do not start another workflow run.
+  freeze:
+    needs: update
+    if: github.ref == 'refs/heads/main' && needs.update.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+
+      - name: Look for the data branch
+        id: has_data
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}.git" data >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the data branch
+        if: steps.has_data.outputs.exists == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: data
+          path: data
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Restore the VIS cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src/la2028/data/cache
+          key: vis-${{ github.run_id }}
+          restore-keys: |
+            vis-
+
+      - name: Install the pipeline
+        working-directory: src
+        run: python -m pip install --require-hashes -r requirements.txt
+
+      - name: Create the data branch
+        if: steps.has_data.outputs.exists != 'true'
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$GITHUB_WORKSPACE/data"
+          rm -rf "$dest"
+          mkdir -p "$dest/la2028/data/archive"
+          cp la2028/data/archive/README.md "$dest/la2028/data/archive/README.md"
+          cat > "$dest/README.md" << 'EOF'
+          # Frozen event data
+
+          This branch stores the analytics archive (`la2028/data/archive/`).
+          The daily workflow writes it. Nobody edits it by hand.
+
+          A counted event is frozen once, when it is final. Those files are never
+          changed or deleted. If VIS later disagrees, the new copy is added under
+          `la2028/data/archive/<tournament_no>/revisions/<date>/` and the original stays.
+          EOF
+          git -C "$dest" init --initial-branch=data
+          git -C "$dest" add README.md la2028/data/archive/README.md
+          git -C "$dest" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Create the data branch for frozen events."
+          git -C "$dest" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$dest" -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" push origin HEAD:data
+
+      - name: Freeze finished events
+        working-directory: src
+        env:
+          ARCHIVE_ROOT: ${{ github.workspace }}/data/la2028/data/archive
+        run: python la2028/archive.py sync --root "$ARCHIVE_ROOT" --repo "$GITHUB_WORKSPACE/data"
+
+      - name: Push the data branch
+        working-directory: data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_EDITOR: "true"
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "uncommitted files on the data branch" >&2
+            git status --porcelain >&2
+            exit 1
+          fi
+          git fetch origin data
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/data)" ]; then
+            echo "data branch unchanged"
+            exit 0
+          fi
+          push_data() {
+            git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" push origin HEAD:data
+          }
+          if ! push_data; then
+            git fetch origin data
+            git rebase origin/data
+            push_data
+          fi

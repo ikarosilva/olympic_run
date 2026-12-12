@@ -6,8 +6,9 @@ Usage (from the repo root):
 Respects the VIS cache: finished draws stay on disk, anything else is refetched
 only after the cache TTL (5 minutes). One run rebuilds the timeline, both race
 plots, and appends today's projection if that date is not already stored.
-A finished event is frozen under data/archive and is not rewritten. A running
-event is written under output/live/. The SQLite file is rebuilt each run.
+Frozen events are read from the data branch when ARCHIVE_ROOT is set. This
+command does not write that branch. A draw that is not frozen yet is fetched
+from VIS into output/live/. The SQLite file is rebuilt each run.
 The public page is written to output/site/ from site/index.html.
 """
 from __future__ import annotations
@@ -157,14 +158,19 @@ def _print_estimates(rows: list[dict]) -> None:
 
 
 def _refresh_match_data(events, today: date) -> None:
-    """Freeze a stop once both genders are finished. A running draw stays under output/live/."""
+    """Read frozen draws from the data branch. Anything else stays under output/live/."""
     venues = weather.load_venues()
+    root = archive.configured_root()
+    print("archive: data branch" if root != archive.ARCHIVE else "archive: local")
     if events is not None and not events.empty:
-        for line in archive.update_events(events.itertuples(index=False), today, venues):
+        for line in archive.update_events(
+            events.itertuples(index=False), today, venues,
+            archive_root=root, allow_freeze=False,
+        ):
             print(line)
-    for problem in archive.verify():
+    for problem in archive.verify(root):
         print(f"warning: frozen archive mismatch: {problem}")
-    print(f"sqlite -> {archive.build_sqlite().name}")
+    print(f"sqlite -> {archive.build_sqlite(archive_root=root).name}")
 
 
 SITE_PLOTS = ("race_women.png", "race_men.png", "timeline.png")

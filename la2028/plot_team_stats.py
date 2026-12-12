@@ -39,7 +39,7 @@ def _scouted(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def load_teams(root: Path | None = None) -> pd.DataFrame:
-    roots = [root] if root is not None else [archive.ARCHIVE, archive.LIVE]
+    roots = [root] if root is not None else [archive.configured_root(), archive.LIVE]
     frames = []
     for root in roots:
         if root is None or not root.exists():

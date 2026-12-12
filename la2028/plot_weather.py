@@ -63,7 +63,7 @@ def _rates(teams: pd.DataFrame) -> pd.DataFrame:
 
 def explore_frame(root: Path | None = None) -> pd.DataFrame:
     """Team-match rates joined to that match's wind and modelled WBGT."""
-    roots = [root] if root is not None else [archive.ARCHIVE, archive.LIVE]
+    roots = [root] if root is not None else [archive.configured_root(), archive.LIVE]
     frames = []
     for root in roots:
         if not root.exists():
@@ -151,7 +151,7 @@ def main() -> None:
     parser.add_argument("--today", type=date.fromisoformat, default=rules.utc_today())
     args = parser.parse_args()
     seen = set()
-    for root in (archive.ARCHIVE, archive.LIVE):
+    for root in (archive.configured_root(), archive.LIVE):
         if not root.is_dir():
             continue
         for folder in sorted(path for path in root.iterdir() if path.is_dir() and path.name.isdigit()):

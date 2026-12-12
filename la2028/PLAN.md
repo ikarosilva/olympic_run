@@ -13,15 +13,13 @@ Open, in order:
 - [ ] Itapema (9582 men, 9583 women): after both draws are final (status 7 or 8, every team
       with `EarnedPointsTeam`), run the points check. If every place matches, mark
       `beach_elite_2026_v1` verified in a separate commit; if not, report the differences.
-- [ ] Freeze Itapema into `la2028/data/archive/` once both draws are final.
-- [ ] Automatic freeze: do not assume FIVB keeps old VIS data unchanged. Each daily run
-      freezes every counted event as soon as it is final (status 7/8/9 and every team has
-      `EarnedPointsTeam`), same files and manifest as the manual freeze. Saved by a separate
-      workflow job with `contents: write` (only that job), writing only under
-      `la2028/data/archive/`, refusing any other path, to a dedicated `data` branch (not main,
-      so the LA2028 -> main fast-forward keeps working). A frozen file is never overwritten:
-      if VIS later differs from it, the run reports the difference and keeps both.
-      Owner decision needed before building (workflow permissions change).
+- [x] Freeze Itapema into the archive once both draws are final. The freeze job does
+      this on the `data` branch; it is not a manual commit.
+- [x] Automatic freeze (owner approved 12 Dec 2026). The `freeze` job writes each final
+      counted event to the `data` branch, same files and manifest as the manual freeze.
+      Only that job has `contents: write`. A frozen file is never overwritten. If VIS
+      later differs, the original stays, the new copy goes under `revisions/<date>/`,
+      and the job summary reports the difference.
 - [ ] Phone readability: show the team table on the page as HTML text (from the same data)
       instead of only inside the PNG, so it reflows on small screens. Keep the locked plot layout.
 - [ ] Archive, team height: add each player's height (cm) from VIS player data and the
@@ -74,6 +72,10 @@ Automatic (no action needed):
      already qualified by another route take no ranking place, one place per athlete; then
      projects the 14 Olympic Ranking places.
   5. Redraws the plots and publishes the site (https://ikarosilva.github.io/olympic_run/).
+  6. Reads frozen events from the `data` branch. The `freeze` job then commits any
+     counted event that is now final. Those commits are automatic and are not on
+     `main`. If VIS later disagrees with a frozen event, the original stays and the
+     new copy is reported as a revision.
 - Counted events: 2027 World Championships, Beach Pro Tour Elite and Challenge, and the Beach
   World Series (assumed; `COUNT_WORLD_SERIES`). Not counted: Futures, continental and national
   tours (the LA28 PDF names them only for other quota routes). Open question: whether FIVB
@@ -82,9 +84,7 @@ Automatic (no action needed):
 Not automatic:
 - New points tables: an event format we have not verified stays "est." until its table is
   checked against official results and marked verified (Itapema / beach_elite_2026_v1 first).
-- Data archive: the workflow is read-only and does not commit. A finished event enters
-  `la2028/data/archive/` only when the pipeline is run locally (Cursor) and committed. The plots
-  do not depend on the archive. Do this after each event, together with the points check.
+  The archive itself is automatic: see step 6 above.
 - Official FIVB Olympic ranking: not published yet. Once it is, `check_official.py` compares
   ranks and points on every run and reports differences (they do not fail the run).
 
@@ -285,11 +285,11 @@ those rows stay blank. Licence: CC BY 4.0. Attribution: Weather data by Open-Met
 
 ## Analytics archive
 
-Finished events are stored once under `la2028/data/archive/<tournament_no>/` and then left alone. A later run that would change a frozen file prints `warning: frozen tournament <no> would change (...); left as stored` and does not rewrite it. A running event goes to `la2028/output/live/` (not committed). Each run rebuilds `la2028/output/olympic_run.sqlite` from the archive plus the live folder. That file is not committed; it is inside the daily artifact because the workflow uploads `la2028/output/`.
+Finished events are stored once under `la2028/data/archive/<tournament_no>/` on the `data` branch and then left alone. `main` does not hold those files. A later VIS change is written under `revisions/<date>/` and reported; the original is not modified. A draw that is not frozen yet is read from VIS. A running event goes to `la2028/output/live/` (not committed). Each run rebuilds `la2028/output/olympic_run.sqlite` from the frozen files plus the live folder. Missing cells stay blank, never zero. The SQLite file is not committed; it is inside the daily artifact.
 
-The archive keeps every finished counting event (Beach Elite, Challenge, World Series, World Championships, BPT Finals) whose main draw starts on or after 1 Dec 2026, both genders. A stop is frozen only when both draws are finished. Itapema (9582 men, 9583 women) is the first. An event that starts before that date is never stored. Futures (type 53) are not stored. Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 can be rebuilt from VIS if they are needed; they are not in this archive.
+The archive keeps counted events (Worlds, Beach Elite, Challenge, and World Series while `COUNT_WORLD_SERIES` is on) whose main draw starts on or after 1 Dec 2026, both genders. Each draw is frozen on its own once it is final. Itapema (9582 men, 9583 women) is the first. An event that starts before that date is never stored. Futures (type 53) are not stored. Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 can be rebuilt from VIS if they are needed; they are not in this archive.
 
-An event is finished when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place. Status 9 is the state after PaymentPending, so the draw is done. Itapema stays live until both draws reach one of those statuses with complete places.
+A draw is final when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has `EarnedPointsTeam`. Status 9 is the state after PaymentPending. Itapema stays unfrozen until each draw reaches that.
 
 `teams.csv` has `entry_status`: `main_draw` (`IsInMainDraw`), `qualification` (`IsInQualification` and not the main draw), `reserve` (`IsInReserve`, or neither draw flag), `withdrawn` (`Status` 1 Deleted, 2 Withdrawn, or 3 WithdrawnWithMedicalCert). `final_place` is blank for reserve and withdrawn.
 
