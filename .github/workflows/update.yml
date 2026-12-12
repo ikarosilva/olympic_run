@@ -52,6 +52,9 @@ jobs:
       - name: Rebuild the LA28 outputs
         run: python la2028/update.py
 
+      - name: Compare with the official ranking
+        run: python la2028/check_official.py
+
       - name: Name the artifact
         id: stamp
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"

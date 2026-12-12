@@ -198,7 +198,12 @@ need a secret.
 - What a run does: check out that branch, install `requirements.txt` then
   `requirements-dev.txt` with `pip install --require-hashes`, run `pip-audit`
   on `requirements.txt`, run `pytest la2028/tests`, run `python la2028/update.py`,
-  upload `la2028/output/` as `la28-output-<YYYY-MM-DD>` kept for 14 days.
+  then `python la2028/check_official.py`, and upload `la2028/output/` as
+  `la28-output-<YYYY-MM-DD>` kept for 14 days.
+- The check reads VIS `GetBeachOlympicSelectionRanking`. While that list is empty
+  it prints "official ranking not published yet" and the race subtitle stays blank.
+  When a list exists it writes `official_check_<date>.csv`. Rank or points
+  differences are reported and do not fail the run.
 - Python is 3.12, the version named in the lock files. Runner is `ubuntu-latest`.
 - VIS responses are cached in `la2028/data/cache/` between runs and saved again
   at the end of each run. One run per day. No retry loop. A missing event stays

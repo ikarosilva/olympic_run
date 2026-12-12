@@ -22,6 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import check_official
 import colors
 import estimates
 import plot_race
@@ -53,6 +54,14 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
     on_court = ranking.playing_now(today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, today, calendar=events)
+    official = check_official.fetch(today)
+    if official is None:
+        official_note = ""
+    else:
+        official_note = check_official.summary(
+            check_official.compare(check_official.rows_from_standings(table), official),
+            today, published=True,
+        )
     projections = {}
 
     print(f"timeline: {len(ev)} upcoming events -> {timeline}")
@@ -62,8 +71,9 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
         fig = plot_race.plot_gender(
             gender=code, gender_name=slug, results=results, projection=proj,
             events=events, quotas=quotas, today=today, best_n=rules.BEST_N_RESULTS,
-            show_challenge=True, playing=[team for team in on_court if team["gender"] == code],
+            show_challenge=True,             playing=[team for team in on_court if team["gender"] == code],
             live_ranges=[row for row in live_rows if row.get("gender") == code],
+            official_note=official_note,
         )
         out = plot_race.HERE / "output" / f"race_{slug}_{today}.png"
         fig.savefig(out, dpi=120)

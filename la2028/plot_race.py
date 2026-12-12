@@ -724,6 +724,15 @@ def main():
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff,
                               calendar=events)
+    import check_official
+    official = check_official.fetch(args.today)
+    if official is None:
+        official_note = ""
+    else:
+        official_note = check_official.summary(
+            check_official.compare(check_official.rows_from_standings(table), official),
+            args.today, published=True,
+        )
     (HERE / "output").mkdir(exist_ok=True)
     projections = {}
 
@@ -734,7 +743,8 @@ def main():
                           events=events, quotas=quotas, today=args.today, best_n=args.best_n,
                           show_challenge=not args.no_challenge,
                           playing=[team for team in on_court if team["gender"] == code],
-                          live_ranges=[row for row in live_rows if row.get("gender") == code])
+                          live_ranges=[row for row in live_rows if row.get("gender") == code],
+                          official_note=official_note)
         out = HERE / "output" / f"race_{slug}_{args.today}.png"
         fig.savefig(out, dpi=120)
         plt.close(fig)

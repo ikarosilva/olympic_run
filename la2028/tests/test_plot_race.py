@@ -25,6 +25,19 @@ def _events():
     }])
 
 
+def test_an_official_note_is_the_subtitle():
+    today = date(2026, 12, 11)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=False,
+        official_note="2 differences vs FIVB (see check)",
+    )
+    text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
+    assert "2 differences vs FIVB (see check)" in text
+
+
 def test_empty_race_saves(tmp_path):
     today = date(2026, 12, 11)
     table = ranking.standings(ranking.empty_results(), today)
