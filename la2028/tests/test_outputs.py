@@ -40,7 +40,7 @@ def test_the_timeline_and_calendar_carry_the_run_date(tmp_path):
         "label": "Itapema", "name": "Beach Elite Itapema", "country": "BR",
     }])
     fig = plot_timeline.plot(events, AS_OF, show_challenge=False)
-    assert "as of 12 Dec 2026" in _text(fig)
+    assert "LA 2028 Timeline - 12 Dec 2026" in _text(fig)
     path = tmp_path / "calendar.csv"
     plot_timeline.write_calendar(events, AS_OF, path)
     saved = pd.read_csv(path)

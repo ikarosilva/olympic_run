@@ -81,7 +81,7 @@ drop the header for those). Public but undocumented: cache responses and keep re
 ## Plot (one per gender)
 
 Race plot layout as of 12 Dec 2026 is the owner's reference; do not change formatting unless asked.
-On 12 Dec 2026 the owner asked for larger type so the page stays readable at about 1400 px. Table text, axis tick labels, event labels and tie-marker labels are 18 pt (they were 12 pt in the table and 7 pt on the axis). The figure stays 2400 px wide. The timeline uses the same 18 pt and the same 2400 px width, and is taller so those labels do not overlap.
+On 12 Dec 2026 the owner asked for a tighter page. The title is one line, "LA 2028 Race - Women - 12 Dec 2026" (or Men; the date is the as-of day). Nothing else sits above the timeline. The estimate note, and any official-check or FIVB-page note, sit under the table and only when they apply. Table text, axis tick labels, event labels and tie-marker labels are 22 pt. Outer margins are tight, the gap under the title and between the timeline and the table is small, and the timeline panel is shorter than the table, with the y-axis top just above the highest marker. The x-axis range is unchanged. The figure background is flat #F3E7CF and the axes interior is #FBF6EC. The page uses a generated sand grain, `la2028/site/sand.png`, on the same #F3E7CF, with text #222. The figure stays 2400 px wide.
 
 - Cumulative points over time for the top ~20 teams, from 1 Dec 2026 to the cut-off window.
   Until a result changes the total, the line is flat from 1 Dec through the as-of day.
@@ -90,7 +90,7 @@ On 12 Dec 2026 the owner asked for larger type so the page stays readable at abo
   height. The ranking below is two or three columns, read from the left, each
   filled top to bottom. Columns are #, Team (NOC), and Status, with Status
   beside the team. The NOC is in the country colour. Every team is listed.
-  Width is 2400 px. The table, axis ticks, event labels and tie markers are 18 pt.
+  Width is 2400 px. The table, axis ticks, event labels and tie markers are 22 pt.
 - Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ in the
   table, status "over NOC cap"); marker = already qualified by another route; faded = under
   8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.
@@ -223,8 +223,9 @@ be public. GitHub Pages is not enabled yet.
 `.github/workflows/update.yml` rebuilds the LA28 outputs and uploads them as a
 downloadable artifact. It does not push commits and does not need a secret.
 The `update` job does not publish. A separate `deploy` job, which needs
-`update` and runs only on `main`, publishes `la2028/output/site/` (the page and
-the three PNGs). The CSVs, the SQLite file, and the archive are not published.
+`update` and runs only on `main`, publishes `la2028/output/site/` (the page,
+the three PNGs, and `sand.png`). The CSVs, the SQLite file, and the archive
+are not published.
 
 - Triggers: a push to `main` (markdown-only pushes are ignored), the daily
   schedule, and a manual run. Pull requests do not run this workflow.

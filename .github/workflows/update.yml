@@ -102,8 +102,9 @@ jobs:
           test -f "$site/race_women.png"
           test -f "$site/race_men.png"
           test -f "$site/timeline.png"
+          test -f "$site/sand.png"
           count="$(find "$site" -type f | wc -l)"
-          test "$count" -eq 4
+          test "$count" -eq 5
           if find "$site" -type f \( -name '*.csv' -o -name '*.sqlite' -o -name '*.db' \) | grep -q .; then
             echo "site contains data files" >&2
             exit 1

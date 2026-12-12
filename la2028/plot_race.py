@@ -29,13 +29,17 @@ TOP_LINES = 10
 # The drawn series starts here. Points stay flat until a result changes them.
 SERIES_START = date(2026, 12, 1)
 # 2400 px wide at the 120 dpi used when the plots are saved.
-# The page shows this at about 1400 px, so 18 pt is about 16 px on screen.
+# The page shows this at about 1800 px, so 22 pt is about 27 px on screen.
 SAVE_DPI = 120
 FIGURE_WIDTH = 2400 / SAVE_DPI
-# Table, axis ticks, event labels and tie markers. Raised from 12 pt / 7 pt
-# on 12 Dec 2026 so they match and stay readable at the page width.
-MIN_FONT = 18
-LABEL_FONT = 18
+# Table, axis ticks, event labels and tie markers, one size.
+# 22 pt on 12 Dec 2026, up from 18 pt, so the wider page stays readable.
+MIN_FONT = 22
+LABEL_FONT = 22
+# Figure matches the page. The axes interior is a lighter cream. No texture.
+PAGE = "#F3E7CF"
+CREAM = "#FBF6EC"
+INK = "#222222"
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -103,7 +107,7 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
             continue
         start = row["start"] or row["end"]
         ax.axvspan(start, row["end"] + timedelta(days=1), color="tab:cyan", alpha=0.35, zorder=0)
-        ax.text(start, 0.72, "World Series\n" + _label(row["name"]).replace("Beach World Series ", ""),
+        ax.text(start, 0.90, "World Series\n" + _label(row["name"]).replace("Beach World Series ", ""),
                 transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="tab:cyan", va="top", ha="left")
     for row in ev:
         if row["type"] != ranking.vis.TYPE_WORLD_CHAMPS:
@@ -124,7 +128,7 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
     last = published_through
     if last is not None and last < rules.RANKING_CUTOFF_WINDOW[0]:
         ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
-                   hatch="//", edgecolor="0.85", linewidth=0, zorder=0)
+                   hatch="//", edgecolor="#C9BBA4", linewidth=0, zorder=0)
         ax.text(last + timedelta(days=8), 0.42, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
                 transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="0.45")
 
@@ -554,23 +558,34 @@ def _table_blocks(n_items: int) -> int:
     return 1
 
 
+def _footer_notes(rows: list[dict], official_note: str) -> list[str]:
+    """Lines under the table. The estimate note is shown only when a row is estimated."""
+    notes = []
+    if any(row.get("estimated") for row in rows):
+        notes.append("est. = unverified Beach Elite table, not official VIS points")
+    if official_note:
+        notes.append(" ".join(official_note.split()))
+    return notes
+
+
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
-                projection: ranking.Projection) -> None:
+                projection: ranking.Projection, notes: list[str]) -> None:
     """Every team, in columns read left to right: #, Team (NOC), Status."""
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
+    ax.set_facecolor(CREAM)
     ax.axis("off")
     shown = _with_cut_row(rows, projection)
     blocks = _table_blocks(len(shown))
     per = max(1, (len(shown) + blocks - 1) // blocks)
     qualified_lines = _wrap_line("Qualified: " + ", ".join(qualified), 90) if qualified else []
-    legend_lines = [
-        "✗ = over NOC cap (max 2 teams per country; USA host place counts as one)",
-    ]
+    legend_lines = ["✗ = over NOC cap (max 2 teams per country; USA host place counts as one)"]
+    for note in notes:
+        legend_lines.extend(_wrap_line(note, 90))
     footer = 1 + max(1, len(qualified_lines)) + len(legend_lines)
     slots = per + 1 + footer
-    step = 0.97 / slots
-    gutter = 0.03
+    step = 0.98 / slots
+    gutter = 0.016
     width = (1.0 - gutter * (blocks - 1)) / blocks
     columns = [shown[i * per:(i + 1) * per] for i in range(blocks)]
     for block, group in enumerate(columns):
@@ -589,16 +604,16 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
             capped = _over_cap(row)
             ink = "0.45" if capped else "0.1"
             rank = ax.text(origin, y, _rank_label(row), fontsize=MIN_FONT, color=ink, va="top")
-            name = ax.text(_text_right(ax, rank) + 0.008, y, row["name"], fontsize=MIN_FONT,
+            name = ax.text(_text_right(ax, rank) + 0.004, y, row["name"], fontsize=MIN_FONT,
                            color=ink, va="top")
             noc_colour = "0.45" if capped else colors.hex_for(row["noc"], palette)
-            noc = ax.text(_text_right(ax, name) + 0.004, y, f"({row['noc']})", fontsize=MIN_FONT,
+            noc = ax.text(_text_right(ax, name) + 0.003, y, f"({row['noc']})", fontsize=MIN_FONT,
                           color=noc_colour, va="top")
             name_right = max(name_right, _text_right(ax, noc))
             placed.append((y, _status_text(row), ink))
             y -= step
-        status_x = name_right + 0.012
-        if status_x + 0.09 > origin + width:
+        status_x = name_right + 0.006
+        if status_x + 0.08 > origin + width:
             status_x = origin + width
             status_ha = "right"
         else:
@@ -699,20 +714,24 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     shown_count = len(rows) + (1 if has_cut else 0)
     blocks = _table_blocks(max(shown_count, 1))
     per = max(1, (shown_count + blocks - 1) // blocks)
-    row_in = MIN_FONT * 1.35 / 72
-    # Columns of the ranking, a header, and the footer under the table.
-    table_h = row_in * (per + 7)
-    timeline_h = 12.0
-    fig = plt.figure(figsize=(FIGURE_WIDTH, timeline_h + table_h + 0.6))
-    grid = fig.add_gridspec(2, 1, height_ratios=[timeline_h, table_h], hspace=0.09)
+    notes = _footer_notes(rows, official_note)
+    row_in = MIN_FONT * 1.15 / 72
+    # One header row, the ranking, and the notes under the table.
+    table_h = row_in * (per + 6 + len(notes))
+    # Shorter than the table: the series is a few flat lines, not a filled chart.
+    timeline_h = 7.5
+    fig = plt.figure(figsize=(FIGURE_WIDTH, timeline_h + table_h))
+    fig.patch.set_facecolor(PAGE)
+    grid = fig.add_gridspec(2, 1, height_ratios=[timeline_h, table_h])
     ax = fig.add_subplot(grid[0])
     side = fig.add_subplot(grid[1])
+    ax.set_facecolor(CREAM)
     ax.set_axisbelow(True)
-    ax.grid(True, color="0.9")
+    ax.grid(True, color="#E4D7BC")
     x0 = SERIES_START
     x1 = rules.RANKING_CUTOFF_WINDOW[1] + timedelta(days=6)
     ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1],
-               color="0.5", alpha=0.15, zorder=0)
+               color="#C4B79A", alpha=0.45, zorder=0)
     ax.text(rules.RANKING_CUTOFF_WINDOW[1], 0.96, "Olympic Ranking\ncut-off window (TBC)",
             transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="0.35",
             va="top", ha="right", clip_on=True)
@@ -765,7 +784,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
             label = f"{_rank_text(sample['rank'], True)} x{len(group)} - {shown}"
         if estimated:
             label += " est."
-        ax.text(xs[-1] + timedelta(days=3), ys[-1], label, color=colour, fontsize=LABEL_FONT,
+        ax.text(xs[-1] + timedelta(days=16), ys[-1], label, color=colour, fontsize=LABEL_FONT,
                 va="center", ha="left", clip_on=False, zorder=5)
     for row in singles:
         xs, ys = row["xs"], row["ys"]
@@ -814,7 +833,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ax.text(0.5, 0.62,
                 "No finished counting events in the window yet." + upcoming,
                 transform=ax.transAxes, ha="center", va="center", fontsize=LABEL_FONT, color="0.25",
-                bbox=dict(boxstyle="round", facecolor="white", edgecolor="0.85", alpha=0.94))
+                bbox=dict(boxstyle="round", facecolor=CREAM, edgecolor="#C9BBA4", alpha=0.94))
 
     if SERIES_START <= today <= x1:
         ax.axvline(today, color="black", linewidth=1.5, zorder=1)
@@ -823,25 +842,22 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         hi = max(ys_all)
         if projection.cut_points is not None:
             hi = max(hi, projection.cut_points)
-        ax.set_ylim(0, hi * 1.12 + 50)
+        ax.set_ylim(0, hi + max(hi * 0.06, 24))
     else:
         ax.set_ylim(0, 1)
         ax.set_yticks([])
 
     ax.set_xlim(x0, x1)
-    ax.set_ylabel(f"Ranking points (best {best_n})", fontsize=LABEL_FONT)
-    ax.tick_params(labelsize=LABEL_FONT)
+    ax.set_ylabel(f"Ranking points (best {best_n})", fontsize=LABEL_FONT, color=INK)
+    ax.tick_params(labelsize=LABEL_FONT, colors=INK)
+    for spine in ax.spines.values():
+        spine.set_color("#C4B89A")
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
-    fig.subplots_adjust(left=0.07, right=0.98, bottom=0.04, top=0.90)
-    _draw_table(side, rows, qualified_names, palette, projection)
-    fig.text(0.01, 0.985, f"LA28 Olympic ranking race — {gender_name}", fontsize=MIN_FONT, va="top")
-    notes = [rules.as_of_label(today)]
-    if any(row["estimated"] for row in rows):
-        notes.append("est. = unverified Beach Elite table, not official VIS points")
-    if official_note:
-        notes.append(official_note)
-    fig.text(0.01, 0.955, " · ".join(notes), fontsize=MIN_FONT, color="0.3", va="top")
+    fig.subplots_adjust(left=0.11, right=0.985, bottom=0.01, top=0.96, hspace=0.2)
+    _draw_table(side, rows, qualified_names, palette, projection, notes)
+    day = rules.as_of_label(today).removeprefix("as of ")
+    fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=MIN_FONT, color=INK, y=0.992)
     return fig
 
 

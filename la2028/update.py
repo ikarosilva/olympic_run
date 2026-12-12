@@ -44,7 +44,7 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
     plot_timeline.write_calendar(ev, today)
     fig = plot_timeline.plot(ev, today, show_challenge=True)
     timeline = plot_timeline.TIMELINE
-    fig.savefig(timeline, dpi=120)
+    fig.savefig(timeline, dpi=120, bbox_inches="tight", pad_inches=0.15, facecolor=fig.get_facecolor())
     plt.close(fig)
 
     events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
@@ -87,7 +87,7 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
             official_note=official_note,
         )
         out = plot_race.HERE / "output" / f"race_{slug}.png"
-        fig.savefig(out, dpi=120)
+        fig.savefig(out, dpi=120, bbox_inches="tight", pad_inches=0.15, facecolor=fig.get_facecolor())
         plt.close(fig)
         n_events = 0 if results.empty else int(results.loc[results["gender"] == code, "tournament_no"].nunique())
         on_track = 0
@@ -195,6 +195,10 @@ def build_site(today: date, *, source: Path | None = None, dest: Path | None = N
         if not src.is_file():
             raise FileNotFoundError(src)
         shutil.copyfile(src, dest / name)
+    sand = root / "site" / "sand.png"
+    if not sand.is_file():
+        raise FileNotFoundError(sand)
+    shutil.copyfile(sand, dest / "sand.png")
     (dest / "index.html").write_text(page, encoding="utf-8")
     return dest
 

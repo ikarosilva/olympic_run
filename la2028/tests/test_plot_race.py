@@ -40,7 +40,8 @@ def test_an_official_note_is_the_subtitle():
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
     assert "2 differences vs FIVB (see check)" in text
-    assert "as of 11 Dec 2026" in text
+    assert fig._suptitle.get_text() == "LA 2028 Race - Women - 11 Dec 2026"
+    assert "as of 11 Dec 2026" not in text
 
 
 def test_empty_race_saves(tmp_path):
@@ -316,8 +317,8 @@ def test_tied_places_share_one_timeline_label():
     assert len(flat) == 1
     assert [_as_date(value) for value in flat[0].get_xdata()] == [plot_race.SERIES_START, today]
     assert round(fig.get_size_inches()[0] * plot_race.SAVE_DPI) == 2400
-    assert plot_race.MIN_FONT == plot_race.LABEL_FONT == 18
-    assert fig.axes[0].xaxis.get_ticklabels()[0].get_fontsize() == 18
+    assert plot_race.MIN_FONT == plot_race.LABEL_FONT == 22
+    assert fig.axes[0].xaxis.get_ticklabels()[0].get_fontsize() == 22
 
 
 def _as_date(value):
