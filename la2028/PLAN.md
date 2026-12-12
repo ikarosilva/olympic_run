@@ -87,8 +87,10 @@ drop the header for those). Public but undocumented: cache responses and keep re
   Every box and line on a plot uses the same label.
 - Colour: one per country, from `la2028/data/flag_colors.csv` (`precision` is
   `official` or `approximation`), stored in `la2028/data/country_colors.csv`.
-  Distance is CIE76. The choice maximises the smallest distance, then minimises
-  pairs closer than 10. A stored colour is kept; only a new country is assigned.
+  Distance is CIE76. Countries with one usable colour are fixed. The choice
+  minimises pairs closer than 10, then the sum of how far those pairs fall
+  short of 10, then maximises the smallest distance. A stored colour is kept;
+  only a new country is assigned.
   `python la2028/update.py --reassign-colors` is the only run that recolours a
   country already in the file. White and any colour below contrast 3:1 on white
   (WCAG 2.1 non-text) is left out. Two teams from one country share the colour

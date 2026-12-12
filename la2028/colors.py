@@ -8,8 +8,9 @@ A country with no sourced flag colour gets FALLBACK_GREY.
 
 Distance is CIE76 (Euclidean distance in CIE L*a*b* under D65). Two different
 countries are duplicates when that distance is below DUPLICATE_DELTA_E (10).
-The assignment maximises the smallest CIE76 distance, then minimises the
-number of pairs below 10. It is deterministic.
+Countries with one usable colour are fixed. The search then minimises the
+number of pairs below 10, then the sum of (10 - distance) over those pairs,
+then maximises the smallest distance. It is deterministic.
 
 A stored country_colors.csv row is kept. Only `reassign=True` (update.py
 --reassign-colors) replaces those colours. A later run only assigns countries
@@ -143,13 +144,23 @@ def _distance(one: str, other: str, cache: dict[tuple[str, str], float]) -> floa
     return found
 
 
-def _quality(chosen: dict[str, tuple[str, str]], cache: dict[tuple[str, str], float]) -> tuple[float, int]:
-    """Higher is better: largest minimum CIE76, then fewer pairs below 10."""
+def _pack(below: int, shortfall: float, smallest: float) -> tuple[int, float, float]:
+    """Higher is better. Rounded so ties do not depend on float noise."""
+    return (-int(below), -round(float(shortfall), 4), round(float(smallest), 4))
+
+
+def _quality(chosen: dict[str, tuple[str, str]], cache: dict[tuple[str, str], float]) -> tuple[int, float, float]:
+    """Higher is better: fewer pairs below 10, then a smaller shortfall, then a larger minimum.
+
+    The shortfall of a pair closer than 10 is (10 - distance). Pairs at or
+    above 10 add nothing.
+    """
     hexes = [chosen[code][0] for code in sorted(chosen)]
     if len(hexes) < 2:
-        return (1e9, 0)
+        return _pack(0, 0.0, 1e9)
     smallest = 1e9
     below = 0
+    shortfall = 0.0
     for i, left in enumerate(hexes):
         for right in hexes[i + 1:]:
             distance = _distance(left, right, cache)
@@ -157,7 +168,8 @@ def _quality(chosen: dict[str, tuple[str, str]], cache: dict[tuple[str, str], fl
                 smallest = distance
             if distance < DUPLICATE_DELTA_E:
                 below += 1
-    return (smallest, -below)
+                shortfall += DUPLICATE_DELTA_E - distance
+    return _pack(below, shortfall, smallest)
 
 
 def greedy_assign(flags: pd.DataFrame, *, required: list[str]) -> pd.DataFrame:
@@ -217,55 +229,82 @@ def _as_choice(row) -> tuple[str, str]:
     return hex_color, origin
 
 
+def _pick(chosen: dict[str, tuple[str, str]], code: str,
+          options: list[tuple[str, str]], cache: dict[tuple[str, str], float]) -> tuple[str, str]:
+    """First option that strictly improves the score. File order breaks ties."""
+    best = None
+    pick = options[0]
+    for option in options:
+        trial = dict(chosen)
+        trial[code] = option
+        score = _quality(trial, cache)
+        if best is None or score > best:
+            best = score
+            pick = option
+    return pick
+
+
 def _search(options_for: dict[str, list[tuple[str, str]]],
             fixed: dict[str, tuple[str, str]] | None = None) -> dict[str, tuple[str, str]]:
-    """Deterministic local search, then an exact pass on each colliding group."""
+    """Local search from each forced first colour, then an exact improvement.
+
+    A country with one usable colour is fixed. Restarts walk the free
+    countries in code order and try each of that country's colours first.
+    """
     cache: dict[tuple[str, str], float] = {}
     fixed = dict(fixed or {})
+    for code in sorted(options_for):
+        if code not in fixed and len(options_for[code]) <= 1:
+            fixed[code] = options_for[code][0]
     free = [code for code in sorted(options_for) if code not in fixed]
-    chosen = dict(fixed)
+
+    def climb(chosen: dict[str, tuple[str, str]]) -> None:
+        for _ in range(40):
+            moved = False
+            for code in free:
+                current = chosen[code]
+                best = _quality(chosen, cache)
+                pick = current
+                for option in options_for[code]:
+                    if option[0] == current[0]:
+                        continue
+                    trial = dict(chosen)
+                    trial[code] = option
+                    score = _quality(trial, cache)
+                    if score > best:
+                        best = score
+                        pick = option
+                if pick[0] != current[0]:
+                    chosen[code] = pick
+                    moved = True
+            if not moved:
+                break
+
+    def seeded(seed_code: str | None, seed: tuple[str, str] | None) -> dict[str, tuple[str, str]]:
+        chosen = dict(fixed)
+        order = list(free)
+        if seed_code is not None and seed is not None:
+            chosen[seed_code] = seed
+            order = [code for code in order if code != seed_code]
+        for code in order:
+            chosen[code] = _pick(chosen, code, options_for[code], cache)
+        climb(chosen)
+        return chosen
+
+    champion = seeded(None, None)
+    champion_score = _quality(champion, cache)
     for code in free:
-        options = options_for[code]
-        pick = options[0]
-        best = None
-        for option in options:
-            trial = dict(chosen)
-            trial[code] = option
-            score = _quality(trial, cache)
-            if best is None or score > best:
-                best = score
-                pick = option
-        chosen[code] = pick
-
-    def improve_once() -> bool:
-        moved = False
-        for code in free:
-            current = chosen[code]
-            best = _quality(chosen, cache)
-            pick = current
-            for option in options_for[code]:
-                if option[0] == current[0]:
-                    continue
-                trial = dict(chosen)
-                trial[code] = option
-                score = _quality(trial, cache)
-                if score > best:
-                    best = score
-                    pick = option
-            if pick[0] != current[0]:
-                chosen[code] = pick
-                moved = True
-        return moved
-
-    for _ in range(40):
-        if not improve_once():
-            break
+        for option in options_for[code]:
+            chosen = seeded(code, option)
+            score = _quality(chosen, cache)
+            if score > champion_score:
+                champion_score = score
+                champion = chosen
     for _ in range(8):
-        if not _exact_clusters(chosen, options_for, free, cache):
+        if not _exact_clusters(champion, options_for, free, cache):
             break
-        if not improve_once():
-            break
-    return _exact_improve(chosen, options_for, free)
+        climb(champion)
+    return _exact_improve(champion, options_for, free)
 
 
 def _exact_clusters(chosen: dict[str, tuple[str, str]],
@@ -317,10 +356,12 @@ def _exact_clusters(chosen: dict[str, tuple[str, str]],
 def _exact_improve(chosen: dict[str, tuple[str, str]],
                    options_for: dict[str, list[tuple[str, str]]],
                    free: list[str]) -> dict[str, tuple[str, str]]:
-    """Branch and bound. Keeps the minimum CIE76, then drops pairs below 10.
+    """Branch and bound over the countries that still have a choice.
 
-    The country set is small. A node limit keeps a larger set on the same
-    deterministic path: the first improvement in option order wins.
+    The bound is the same objective as the search: a partial assignment can
+    only gain pairs and lose minimum distance. The first strict improvement
+    in option order wins. A node cap leaves the deterministic local-search
+    result in place when the tree is larger than this set.
     """
     free_set = set(free)
     codes = sorted(chosen, key=lambda code: (
@@ -348,15 +389,15 @@ def _exact_improve(chosen: dict[str, tuple[str, str]],
     picked = [None] * len(codes)
     nodes = 0
 
-    def rec(k: int, partial_min: float, partial_below: int) -> None:
+    def rec(k: int, partial_min: float, partial_below: int, partial_short: float) -> None:
         nonlocal best_score, best, nodes
         nodes += 1
-        if nodes > 100000:
+        if nodes > 300000:
             return
-        if (partial_min, -partial_below) < best_score:
+        if k >= 2 and not (_pack(partial_below, partial_short, partial_min) > best_score):
             return
         if k == len(codes):
-            score = (partial_min, -partial_below)
+            score = _pack(partial_below, partial_short, partial_min if k >= 2 else 1e9)
             if score > best_score:
                 best_score = score
                 best = {codes[i]: picked[i] for i in range(len(codes))}
@@ -364,6 +405,7 @@ def _exact_improve(chosen: dict[str, tuple[str, str]],
         for hex_index, option in numbered[k]:
             new_min = partial_min
             added = 0
+            added_short = 0.0
             blocked = False
             for prev in range(k):
                 distance = dist[hex_index][index[picked[prev][0]]]
@@ -371,17 +413,20 @@ def _exact_improve(chosen: dict[str, tuple[str, str]],
                     new_min = distance
                 if distance < DUPLICATE_DELTA_E:
                     added += 1
-                if (new_min, -(partial_below + added)) < best_score:
+                    added_short += DUPLICATE_DELTA_E - distance
+                if k >= 1 and not (
+                    _pack(partial_below + added, partial_short + added_short, new_min) > best_score
+                ):
                     blocked = True
                     break
             if blocked:
                 continue
             picked[k] = option
-            rec(k + 1, new_min, partial_below + added)
-            if nodes > 100000:
+            rec(k + 1, new_min, partial_below + added, partial_short + added_short)
+            if nodes > 300000:
                 return
 
-    rec(0, 1e9, 0)
+    rec(0, 1e9, 0, 0.0)
     return best
 
 
@@ -472,8 +517,8 @@ def duplicates(assigned: pd.DataFrame) -> list[tuple[str, str, float]]:
     return found
 
 
-def quality(assigned: pd.DataFrame) -> tuple[float, int]:
-    """(smallest CIE76 distance, negative count of pairs below 10). Higher is better."""
+def quality(assigned: pd.DataFrame) -> tuple[int, float, float]:
+    """Higher is better: fewer pairs below 10, then a smaller shortfall, then a larger minimum."""
     chosen = {
         str(row.country_code).strip().upper(): (_hex(_rgb(row.hex)), "yes")
         for row in assigned.itertuples(index=False)

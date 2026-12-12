@@ -99,12 +99,27 @@ def test_reassign_is_the_only_way_to_replace_a_stored_colour(tmp_path, monkeypat
 def test_shipped_colours_match_a_fresh_run_and_clear_the_background():
     stored = colors.load_assigned()
     flags = colors.load_flags()
-    fresh = colors.assign(flags, required=list(stored["country_code"]))
-    greedy = colors.greedy_assign(flags, required=list(stored["country_code"]))
+    required = list(stored["country_code"])
+    fresh = colors.assign(flags, required=required)
+    assert fresh.to_dict("list") == colors.assign(flags, required=required).to_dict("list")
+    greedy = colors.greedy_assign(flags, required=required)
     assert list(fresh["country_code"]) == list(stored["country_code"])
     assert list(fresh["hex"]) == list(stored["hex"])
     assert list(fresh["chosen_from_flag"]) == list(stored["chosen_from_flag"])
     assert colors.quality(fresh) >= colors.quality(greedy)
+    assert len(colors.duplicates(fresh)) <= 9
+    # Netherlands and Lithuania have a blue and a green that cut the red cluster.
+    # Norway's blue is the same hex as the United States, so the shortfall is
+    # smaller when Norway keeps its red. See the pair list in duplicates().
+    red_names = ("red", "vermilion", "scarlet")
+    for code in ("NED", "LTU"):
+        chosen = fresh.loc[fresh["country_code"] == code, "hex"].item().upper()
+        reds = [
+            row.hex.upper() for row in flags.itertuples(index=False)
+            if row.country_code == code and any(word in row.color_name.lower() for word in red_names)
+        ]
+        assert reds
+        assert chosen not in reds
     for hex_color in stored["hex"]:
         assert colors.acceptable(hex_color)
         assert hex_color.upper() != "#FFFFFF"
