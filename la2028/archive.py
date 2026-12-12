@@ -30,6 +30,7 @@ import pandas as pd
 
 import estimates
 import ranking
+import rules
 import stats
 import vis
 import weather
