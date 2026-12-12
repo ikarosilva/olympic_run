@@ -41,6 +41,8 @@ Watched automatically (no action unless flagged):
 
 ## How the ranking updates
 
+For the points rules themselves, see `How_Points_Are_Determined.md`.
+
 Automatic (no action needed):
 - When: every day at 06:17 UTC (1:17 AM US Eastern in winter, 2:17 AM in summer), on every
   push to `main` (markdown-only pushes are skipped), and on demand with "Run workflow"
