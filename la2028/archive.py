@@ -1253,7 +1253,12 @@ def commit_action(repo: Path, action: dict) -> None:
 
 
 def _sync_from_vis(today: date, root: Path, repo: Path | None) -> SyncResult:
-    frame = ranking.tournaments_in_window(ARCHIVE_START, today)
+    # Same calendar request as the update job, so an event that has started
+    # but not ended is still in the list. in_freeze_scope drops anything
+    # before 1 Dec 2026, and sync_archive skips a start after today.
+    frame = ranking.tournaments_in_window(
+        rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1],
+    )
     events = [] if frame is None or frame.empty else list(frame.itertuples(index=False))
     on_write = None if repo is None else (lambda action: commit_action(repo, action))
     return sync_archive(events, today, root=root, on_write=on_write)
