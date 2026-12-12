@@ -16,7 +16,6 @@ Open, in order:
 - [ ] Freeze Itapema into `la2028/data/archive/` once both draws are final.
 - [ ] Phone readability: show the team table on the page as HTML text (from the same data)
       instead of only inside the PNG, so it reflows on small screens. Keep the locked plot layout.
-- [ ] Projected cut line: confirm it appears once counted results allow a cut.
 - [ ] Archive, team height: add each player's height (cm) from VIS player data and the
       team's average height to `teams.csv` (keyed by player id). Missing height stays blank;
       the team average is blank unless both heights are known. Say which VIS field is used.
@@ -31,12 +30,15 @@ Open, in order:
       estimated). Keep the event column ("Beach Elite": in / 9th / 17th) while an event is live,
       since it shows places, not points; between events it can be dropped. Owner-approved change
       to the locked layout.
-- [ ] Team table: mark with ✗ every team that is 3rd or lower in its country (by rank; the USA
-      host place counts as one of the USA's two), whether it is above or below the cut. Today ✗
-      only shows for a team above the cut that the NOC cap pushes out, and it shows nothing while
-      no points are counted (Itapema table still unverified), so e.g. the 5 USA teams tied at T1
-      have no mark. Ties: if teams of one country share a rank, mark all teams from the shared
-      rank onward that could be 3rd or lower, and say so in the legend. Update the legend text.
+- [ ] Team table: mark with ✗ every team that is out because of the country limit, above or
+      below the cut: 3rd or lower in its country, and for the USA 2nd or lower (the host place
+      already uses one of the USA's two). Today ✗ only shows for a team above the cut, and
+      nothing shows while no points are counted (Itapema table still unverified). Update the
+      legend. Open (owner): how to mark same-country teams that share a rank.
+- [ ] Projected cut row ("— projected cut —", already in the code): confirm it shows once points
+      count. It must sit after the 14th team that takes a place, so the row count above it is
+      14 + the teams skipped above it (✗ country limit, ★ already qualified, shared athlete).
+      The ranking code already counts it that way; check it on the real table.
 - [ ] Team table: the line "USA host place" under the table stands alone and reads as a
       leftover. Either remove it or fold it into the legend (the legend already says the host
       place counts as one).
