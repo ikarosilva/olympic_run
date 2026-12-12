@@ -1,7 +1,9 @@
 """Knockout places and estimated points. No network."""
+import json
 from datetime import date
 
 import pandas as pd
+import pytest
 
 import estimates
 import ranking
@@ -180,6 +182,129 @@ def test_unknown_structure_records_the_place_only():
     assert by_name["R240"]["points_pending"] is True
     assert by_name["Qual0"]["rank"] == 25
     assert by_name["Qual0"]["points"] is None
+
+
+def _cache_teams(tmp_path, tournament, rows):
+    path = tmp_path / f"GetBeachTeamList-{tournament}-test.json"
+    path.write_text(json.dumps({"payload": {"data": rows}}), encoding="utf-8")
+
+
+def _cache_status(tmp_path, status_by_no):
+    rows = [{"no": number, "status": status} for number, status in status_by_no.items()]
+    path = tmp_path / "GetBeachTournamentList-test.json"
+    path.write_text(json.dumps({"fetched_at": 1, "payload": {"data": rows}}), encoding="utf-8")
+
+
+def _official_rows(points_override=None, extra=()):
+    points = dict(estimates.team_points())
+    if points_override:
+        points.update(points_override)
+    rows = []
+    for place, team_points in points.items():
+        qualification = place == 33
+        rows.append({
+            "name": f"Pair {place}",
+            "rank": place,
+            "earnedPointsTeam": team_points,
+            "isInMainDraw": 0 if qualification else 1,
+            "isInQualification": 1 if qualification else 0,
+        })
+    rows.append({
+        "name": "Reserve", "rank": None, "earnedPointsTeam": None,
+        "isInMainDraw": 0, "isInQualification": 0,
+    })
+    rows.extend(extra)
+    return rows
+
+
+def test_beach_elite_2026_v1_team_points_are_double_the_athlete_figures():
+    fmt = estimates.BEACH_ELITE_2026_V1
+    assert fmt["id"] == "beach_elite_2026_v1"
+    assert fmt["status"] == "unverified"
+    assert fmt["place_meaning"][17] == "round-of-24 losers"
+    assert fmt["place_meaning"][25] == "pool 4th"
+    assert fmt["place_meaning"][33] == "qualification-tournament losers"
+    points = estimates.team_points()
+    assert points[1] == 1200
+    assert points[2] == 1020
+    assert points[3] == 930
+    assert points[4] == 840
+    assert points[5] == 660
+    assert points[9] == 480
+    assert points[17] == 390
+    assert points[25] == 300
+    assert points[33] == 256
+
+
+def test_unverified_format_is_not_used_for_estimates(tmp_path):
+    report = estimates.compare_beach_elite_2026_v1(tmp_path)
+    assert report["status"] == "unverified"
+    assert report["usable"] is False
+    assert "9582: no cached team list" in report["skip_reason"]
+    assert "9583: no cached team list" in report["skip_reason"]
+    assert estimates.regulation_points(
+        estimates.beach_elite_2026_v1_key(), 17, cache_dir=tmp_path,
+    ) is None
+
+
+def test_missing_points_or_a_running_status_is_not_official(tmp_path):
+    rows = _official_rows()
+    rows.append({
+        "name": "Qual extra", "rank": 33, "earnedPointsTeam": None,
+        "isInMainDraw": 0, "isInQualification": 1,
+    })
+    for tournament in (9582, 9583):
+        _cache_teams(tmp_path, tournament, rows)
+    _cache_status(tmp_path, {9582: 7, 9583: 6})
+    report = estimates.compare_beach_elite_2026_v1(tmp_path)
+    assert report["status"] == "unverified"
+    assert report["usable"] is False
+    assert "9582: no EarnedPointsTeam yet" in report["skip_reason"]
+    assert "9583: no EarnedPointsTeam yet" in report["skip_reason"]
+    assert "9583: tournament status 6" in report["skip_reason"]
+
+
+def test_agreement_does_not_flip_the_recorded_status(tmp_path, monkeypatch):
+    for tournament in (9582, 9583):
+        _cache_teams(tmp_path, tournament, _official_rows())
+    _cache_status(tmp_path, {9582: 7, 9583: 8})
+    report = estimates.compare_beach_elite_2026_v1(tmp_path)
+    assert report["status"] == "agrees"
+    assert report["usable"] is False
+    assert estimates.BEACH_ELITE_2026_V1["status"] == "unverified"
+    assert estimates.regulation_points(
+        estimates.beach_elite_2026_v1_key(), 17, cache_dir=tmp_path,
+    ) is None
+    monkeypatch.setitem(estimates.BEACH_ELITE_2026_V1, "status", "verified")
+    assert estimates.regulation_points(
+        estimates.beach_elite_2026_v1_key(), 1, cache_dir=tmp_path,
+    ) == 1200
+
+
+def test_a_vis_mismatch_keeps_the_regulations_table_unused(tmp_path, monkeypatch):
+    rows = _official_rows({17: 400})
+    for tournament in (9582, 9583):
+        _cache_teams(tmp_path, tournament, rows)
+    _cache_status(tmp_path, {9582: 7, 9583: 7})
+    report = estimates.compare_beach_elite_2026_v1(tmp_path)
+    assert report["status"] == "mismatch"
+    assert report["usable"] is False
+    assert "place 17: expected team 390, VIS 400, Pair 17 (tournament 9582)" in report["message"]
+    assert "place 17: expected team 390, VIS 400, Pair 17 (tournament 9583)" in report["message"]
+    assert "VIS counts" in report["message"]
+    monkeypatch.setitem(estimates.BEACH_ELITE_2026_V1, "status", "verified")
+    assert estimates.regulation_points(
+        estimates.beach_elite_2026_v1_key(), 17, cache_dir=tmp_path,
+    ) is None
+
+
+def test_cached_itapema_points_match_the_table_or_stay_unused():
+    """Official VIS rows, once cached, are the points that count."""
+    report = estimates.compare_beach_elite_2026_v1()
+    if report["status"] == "unverified":
+        pytest.skip(report["skip_reason"])
+    if report["status"] != "agrees":
+        pytest.fail(report["message"])
 
 
 def test_official_results_replace_estimates():

@@ -5,16 +5,47 @@ is complete and a later round has been drawn without that team. The place is
 the number of teams who are still in, or who reached a further round, plus one.
 Points are copied from a finished event with the same round names and the same
 main-draw size. An unknown structure keeps the place and leaves points empty.
-Nothing here invents a points table.
+
+beach_elite_2026_v1 is the Itapema regulations table. Its status stays
+"unverified", so estimates do not use it. A later commit may set "verified"
+only after official VIS points for 9582 and 9583 match every place. If VIS
+differs, VIS is the value that counts.
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 
 import vis
+
+# Beach Elite Itapema 2026 Specific Competition Regulations, "-28 DAYS", p.9.
+# Not stored in the repo. Per athlete; a team's points are double.
+# https://images.volleyballworld.com/image/upload/fl_attachment/fivb-prd/l6ipnb4y3zr1awkk2g17.pdf
+BEACH_ELITE_2026_V1 = {
+    "id": "beach_elite_2026_v1",
+    "status": "unverified",
+    "per_athlete": {
+        1: 600, 2: 510, 3: 465, 4: 420, 5: 330,
+        9: 240, 17: 195, 25: 150, 33: 128,
+    },
+    "place_meaning": {
+        17: "round-of-24 losers",
+        25: "pool 4th",
+        33: "qualification-tournament losers",
+    },
+    "tournaments": (9582, 9583),
+    # Round names and main-draw size of Itapema 2026. Same key as structure_key.
+    "rounds": (
+        "Final 1st Place", "Final 3rd Place",
+        "Pool A", "Pool B", "Pool C", "Pool D", "Pool E", "Pool F", "Pool G", "Pool H",
+        "Quarterfinals", "Round 1", "Round of 16", "Round of 24", "Semifinals",
+    ),
+    "main_draw": 32,
+}
 
 FINISHED_MATCH = {12, 13, 14, 15}  # Finished, Official, Corrected, Closed
 FINALS = {"Final 1st Place", "Final 3rd Place"}
@@ -251,6 +282,248 @@ class Catalogue:
         return bool(self._points.get(key))
 
 
+def beach_elite_2026_v1_key() -> tuple:
+    fmt = BEACH_ELITE_2026_V1
+    return (fmt["rounds"], fmt["main_draw"])
+
+
+def team_points(fmt: dict = BEACH_ELITE_2026_V1) -> dict[int, int]:
+    """Team points are twice the per-athlete figure."""
+    return {int(place): int(points) * 2 for place, points in fmt["per_athlete"].items()}
+
+
+def _payload_rows(blob) -> list[dict]:
+    payload = blob.get("payload") if isinstance(blob, dict) else None
+    data = payload.get("data") if isinstance(payload, dict) else None
+    rows = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _read_cache(path: Path) -> dict | None:
+    try:
+        blob = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return blob if isinstance(blob, dict) else None
+
+
+def _cached_team_lists(tournament_no: int, cache_dir: Path) -> list[dict] | None:
+    """Team rows already on disk. Does not call VIS. Newest file wins."""
+    paths = list(cache_dir.glob(f"GetBeachTeamList-{int(tournament_no)}-*.json"))
+    if not paths:
+        return None
+    newest = max(paths, key=lambda path: (_fetched_at(path), path.stat().st_mtime))
+    blob = _read_cache(newest)
+    if blob is None:
+        return None
+    return _payload_rows(blob)
+
+
+def _fetched_at(path: Path) -> float:
+    blob = _read_cache(path)
+    if blob is None:
+        return path.stat().st_mtime
+    try:
+        return float(blob.get("fetched_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _cached_tournament_status(tournament_no: int, cache_dir: Path) -> int | None:
+    """Status from the newest cached tournament list that names this event."""
+    found: tuple[float, int] | None = None
+    for path in cache_dir.glob("GetBeachTournamentList-*.json"):
+        blob = _read_cache(path)
+        if blob is None:
+            continue
+        when = _fetched_at(path)
+        for row in _payload_rows(blob):
+            number = row.get("no", row.get("No"))
+            status = row.get("status", row.get("Status"))
+            if number in (None, "") or status in (None, ""):
+                continue
+            try:
+                number, status = int(number), int(status)
+            except (TypeError, ValueError):
+                continue
+            if number != int(tournament_no):
+                continue
+            if found is None or when >= found[0]:
+                found = (when, status)
+    return None if found is None else found[1]
+
+
+def _flag_on(team: dict, *names: str) -> bool:
+    for name in names:
+        if name in team and team[name] in (1, True, "1"):
+            return True
+    return False
+
+
+def _in_main_or_qualification(team: dict) -> bool:
+    return _flag_on(team, "isInMainDraw", "IsInMainDraw") or _flag_on(
+        team, "isInQualification", "IsInQualification",
+    )
+
+
+def _points_filled(team: dict) -> bool:
+    points = team.get("earnedPointsTeam", team.get("EarnedPointsTeam"))
+    return points not in (None, "")
+
+
+def _team_label(team: dict) -> str:
+    name = team.get("name", team.get("Name"))
+    return "" if name in (None, "") else str(name)
+
+
+# BeachTournamentStatus: 7 Finished, 8 PaymentPending (common on completed events).
+OFFICIAL_TOURNAMENT_STATUS = (7, 8)
+
+
+def _not_official_reason(tournament_no: int, status: int | None, teams: list[dict] | None) -> str | None:
+    """Why this draw is not an official result yet. None when it is."""
+    if teams is None:
+        return f"{tournament_no}: no cached team list"
+    draw = [team for team in teams if _in_main_or_qualification(team)]
+    missing_points = not draw or any(not _points_filled(team) for team in draw)
+    status_ok = status in OFFICIAL_TOURNAMENT_STATUS
+    if status_ok and not missing_points:
+        return None
+    parts = []
+    if missing_points:
+        parts.append(f"{tournament_no}: no EarnedPointsTeam yet")
+    if not status_ok:
+        shown = "unknown" if status is None else str(status)
+        parts.append(f"{tournament_no}: tournament status {shown}")
+    return "; ".join(parts)
+
+
+def _place_rows(teams: list[dict], expected: dict[int, int]) -> list[dict]:
+    """One mismatch row per team whose place is in the table and whose points differ.
+
+    A table place with no team is a mismatch too. VIS points are what count.
+    """
+    grouped: dict[int, list[dict]] = {place: [] for place in expected}
+    for team in teams:
+        if not _in_main_or_qualification(team):
+            continue
+        rank = team.get("rank", team.get("Rank"))
+        if rank in (None, ""):
+            continue
+        try:
+            rank = int(rank)
+        except (TypeError, ValueError):
+            continue
+        if rank not in expected:
+            continue
+        points = team.get("earnedPointsTeam", team.get("EarnedPointsTeam"))
+        try:
+            points = int(points)
+        except (TypeError, ValueError):
+            points = None
+        grouped[rank].append({"vis": points, "team": _team_label(team)})
+    mismatches = []
+    for place, want in expected.items():
+        seen = grouped[place]
+        if not seen:
+            mismatches.append({
+                "place": place,
+                "expected_team": want,
+                "vis": None,
+                "teams": [],
+            })
+            continue
+        for row in seen:
+            if row["vis"] != want:
+                mismatches.append({
+                    "place": place,
+                    "expected_team": want,
+                    "vis": row["vis"],
+                    "teams": [row["team"]],
+                })
+    return mismatches
+
+
+def compare_beach_elite_2026_v1(cache_dir: Path | None = None) -> dict:
+    """Compare the regulations table with cached VIS EarnedPointsTeam.
+
+    Not official until both Itapema draws are tournament status 7 or 8 and
+    every main-draw and qualification team has EarnedPointsTeam. Until then
+    the result is unverified and estimates do not use the table.
+
+    When both draws are official, every place in the table is compared.
+    A difference is a mismatch: the format stays unused and VIS counts.
+    Agreement does not change the recorded status. That stays "unverified"
+    until a later commit sets it to "verified".
+    """
+    fmt = BEACH_ELITE_2026_V1
+    expected = team_points(fmt)
+    cache_dir = cache_dir or vis.CACHE_DIR
+    gaps = []
+    loaded = []
+    for tournament_no in fmt["tournaments"]:
+        teams = _cached_team_lists(tournament_no, cache_dir)
+        status = _cached_tournament_status(tournament_no, cache_dir)
+        reason = _not_official_reason(tournament_no, status, teams)
+        if reason:
+            gaps.append(reason)
+        loaded.append((tournament_no, teams or []))
+    if gaps:
+        return {
+            "status": "unverified",
+            "usable": False,
+            "skip_reason": "; ".join(gaps),
+            "mismatches": [],
+            "message": "",
+        }
+    mismatches = []
+    for tournament_no, teams in loaded:
+        for row in _place_rows(teams, expected):
+            row = {**row, "tournament_no": tournament_no}
+            mismatches.append(row)
+    if mismatches:
+        message = (
+            f"VIS EarnedPointsTeam differs from {fmt['id']}; VIS counts. "
+            + "; ".join(
+                f"place {row['place']}: expected team {row['expected_team']}, "
+                f"VIS {row['vis'] if row['vis'] is not None else 'none'}, "
+                f"{', '.join(row['teams']) or 'no team'} "
+                f"(tournament {row['tournament_no']})"
+                for row in mismatches
+            )
+        )
+        return {
+            "status": "mismatch",
+            "usable": False,
+            "skip_reason": "",
+            "mismatches": mismatches,
+            "message": message,
+        }
+    usable = fmt["status"] == "verified"
+    return {
+        "status": "agrees",
+        "usable": usable,
+        "skip_reason": "",
+        "mismatches": [],
+        "message": "",
+    }
+
+
+def regulation_points(key: tuple, place: int, *, cache_dir: Path | None = None) -> int | None:
+    """Points from beach_elite_2026_v1 once its recorded status is verified.
+
+    The status string is not changed here. While it says "unverified", or when
+    cached VIS points disagree, the result is None.
+    """
+    if key != beach_elite_2026_v1_key():
+        return None
+    if BEACH_ELITE_2026_V1["status"] != "verified":
+        return None
+    if not compare_beach_elite_2026_v1(cache_dir)["usable"]:
+        return None
+    return team_points().get(int(place))
+
+
 def learn_catalogue(events: pd.DataFrame, today: date) -> Catalogue:
     """Read finished counting events and remember their points tables.
 
@@ -294,6 +567,8 @@ def estimates_for_event(event, matches: list[dict], teams: list[dict],
         learned = catalogue.place_for(key, out["phase"], out["won"])
         place = learned if learned is not None else out["place"]
         points = catalogue.points_for(key, place)
+        if points is None:
+            points = regulation_points(key, place)
         team = by_no.get(out["team"], {})
         p1 = team.get("noPlayer1")
         p2 = team.get("noPlayer2")

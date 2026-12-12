@@ -107,6 +107,25 @@ drop the header for those). Public but undocumented: cache responses and keep re
    NOAA calculator equations because thermofeel has no solar-position helper. A missing
    input stays blank.]
 
+## Beach Elite 2026 points (Itapema regulations)
+
+Format `beach_elite_2026_v1` in `la2028/estimates.py`, from the Beach Elite Itapema 2026
+Specific Competition Regulations, "-28 DAYS" version, p.9:
+https://images.volleyballworld.com/image/upload/fl_attachment/fivb-prd/l6ipnb4y3zr1awkk2g17.pdf
+The PDF is not in the repo. A local copy belongs only in `.cache/docs/`.
+
+Per athlete: 1:600, 2:510, 3:465, 4:420, 5:330, 9:240, 17:195, 25:150, 33:128.
+Team points are double that. 17th is the round-of-24 losers, 25th is pool 4th,
+33rd is the qualification-tournament losers (team points 390, 300 and 256).
+
+Status stays `unverified`, so the table is not used for estimates. The check
+skips until both 9582 and 9583 are tournament status 7 or 8 and every main-draw
+and qualification team has `EarnedPointsTeam`. Once that is true it compares
+places 1, 2, 3, 4, 5, 9, 17, 25 and 33. A difference fails the test and names
+the place, the expected team points, the VIS team points and the team names.
+VIS is what counts and the format stays unused. A later commit sets the status
+to `verified`, and only after that check has seen every place match in both draws.
+
 ## Match weather
 
 Hourly Open-Meteo data is joined to each match's `UtcDate`/`UtcTime` at the court in
