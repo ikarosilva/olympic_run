@@ -17,6 +17,13 @@ Open, in order:
 - [ ] Phone readability: show the team table on the page as HTML text (from the same data)
       instead of only inside the PNG, so it reflows on small screens. Keep the locked plot layout.
 - [ ] Projected cut line: confirm it appears once counted results allow a cut.
+- [ ] Archive, team height: add each player's height (cm) from VIS player data and the
+      team's average height to `teams.csv` (keyed by player id). Missing height stays blank;
+      the team average is blank unless both heights are known. Say which VIS field is used.
+- [ ] Archive, match summary for every Beach Elite match: team ids (team_a_key, team_b_key),
+      winner_key, total number of sets, and average points per set (per team and both teams
+      together), derived from the set scores already in `matches.csv`. Unplayed or forfeited
+      matches are flagged, not counted as zero.
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
