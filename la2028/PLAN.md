@@ -14,6 +14,14 @@ Open, in order:
       with `EarnedPointsTeam`), run the points check. If every place matches, mark
       `beach_elite_2026_v1` verified in a separate commit; if not, report the differences.
 - [ ] Freeze Itapema into `la2028/data/archive/` once both draws are final.
+- [ ] Automatic freeze: do not assume FIVB keeps old VIS data unchanged. Each daily run
+      freezes every counted event as soon as it is final (status 7/8/9 and every team has
+      `EarnedPointsTeam`), same files and manifest as the manual freeze. Saved by a separate
+      workflow job with `contents: write` (only that job), writing only under
+      `la2028/data/archive/`, refusing any other path, to a dedicated `data` branch (not main,
+      so the LA2028 -> main fast-forward keeps working). A frozen file is never overwritten:
+      if VIS later differs from it, the run reports the difference and keeps both.
+      Owner decision needed before building (workflow permissions change).
 - [ ] Phone readability: show the team table on the page as HTML text (from the same data)
       instead of only inside the PNG, so it reflows on small screens. Keep the locked plot layout.
 - [ ] Archive, team height: add each player's height (cm) from VIS player data and the
