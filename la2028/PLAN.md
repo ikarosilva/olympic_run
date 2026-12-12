@@ -39,6 +39,40 @@ Watched automatically (no action unless flagged):
 - Public repos: GitHub disables scheduled workflows after 60 days without repo activity.
   Pushes and the push trigger keep it active; if the site stops updating, check Actions.
 
+## How the ranking updates
+
+Automatic (no action needed):
+- When: every day at 06:17 UTC (1:17 AM US Eastern in winter, 2:17 AM in summer), on every
+  push to `main` (markdown-only pushes are skipped), and on demand with "Run workflow"
+  (Actions -> LA28 update). Use "Run workflow", not "Re-run": a re-run repeats an old commit.
+- Each run:
+  1. Fetches results from VIS. Finished events are cached permanently; running events are
+     fetched again.
+  2. Gives each team its points per event: official VIS points once FIVB publishes them;
+     before that, an estimate ("est.") from that event format's points table.
+  3. Ranks teams by their best 12 results since 1 Nov 2026 (window start inferred from the
+     LA28 tie-break rules; best 12 is the Paris rule, the LA28 PDF sets no number).
+  4. Applies the Olympic rules: max 2 teams per NOC (the USA host place counts as one), teams
+     already qualified by another route take no ranking place, one place per athlete; then
+     projects the 14 Olympic Ranking places.
+  5. Redraws the plots and publishes the site (https://ikarosilva.github.io/olympic_run/).
+- Counted events: 2027 World Championships, Beach Pro Tour Elite and Challenge, and the Beach
+  World Series (assumed; `COUNT_WORLD_SERIES`). Not counted: Futures, continental and national
+  tours (the LA28 PDF names them only for other quota routes). Open question: whether FIVB
+  Ranking Points from other events count; the first official FIVB ranking will show it.
+
+Not automatic:
+- New points tables: an event format we have not verified stays "est." until its table is
+  checked against official results and marked verified (Itapema / beach_elite_2026_v1 first).
+- Data archive: the workflow is read-only and does not commit. A finished event enters
+  `la2028/data/archive/` only when the pipeline is run locally (Cursor) and committed. The plots
+  do not depend on the archive. Do this after each event, together with the points check.
+- Official FIVB Olympic ranking: not published yet. Once it is, `check_official.py` compares
+  ranks and points on every run and reports differences (they do not fail the run).
+
+Limitation: during a live event the site updates once a day (plus on pushes). A more frequent
+schedule on event days only is possible if wanted.
+
 ## Status (11 Dec 2026)
 
 - Done: timeline plot (`la2028/plot_timeline.py`), VIS client (`la2028/vis.py`), rules constants.

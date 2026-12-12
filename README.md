@@ -23,6 +23,9 @@ Data is public ranking information. Notebook path expects `Paris2024.csv` in thi
 
 ## LA 2028 (branch `LA2028`)
 
+Live site: https://ikarosilva.github.io/olympic_run/ (updated daily at 06:17 UTC and on every push to `main`).
+How the ranking is computed and what is automatic: see "How the ranking updates" in `la2028/PLAN.md`.
+
 Olympic ranking race for LA28. Results come live from the FIVB VIS web service
 (`www.fivb.org/Vis2009/XmlRequest.asmx`, the source behind fivb.com rankings; public but undocumented).
 Responses are cached under `la2028/data/cache/` (gitignored). Finished tournaments stay cached;
