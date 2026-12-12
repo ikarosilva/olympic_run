@@ -225,6 +225,17 @@ need a secret.
   it prints "official ranking not published yet" and the race subtitle stays blank
   apart from the as-of line. When a list exists it writes `official_check.csv`.
   Rank or points differences are reported and do not fail the run.
+- The same run also reads the ranking description on the FIVB Olympic ranking pages
+  (women and men; one request each, no retries). Only the `data-heading` text that
+  starts "The Olympic Ranking is established based on..." is kept. The ranking table
+  is not parsed. The stored copy is `la2028/data/fivb_olympic_page_baseline.json`
+  (url, text, date checked). If that text changes, or it no longer mentions 2023,
+  the run prints "FIVB Olympic ranking page changed: check the official LA28 list",
+  adds that line to `official_check.csv`, and adds "FIVB page changed - check" to
+  the race-plot subtitle. A failed fetch or a missing description prints
+  "FIVB page not checked: ..." and the run continues. The script never rewrites the
+  baseline. To accept a new description, edit that JSON by hand (replace `text` and
+  `checked`) and commit it.
 - Python is 3.12, the version named in the lock files. Runner is `ubuntu-latest`.
 - VIS responses are cached in `la2028/data/cache/` between runs and saved again
   at the end of each run. One run per day. No retry loop. A missing event stays

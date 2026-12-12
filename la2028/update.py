@@ -62,6 +62,15 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
             check_official.compare(check_official.rows_from_standings(table), official),
             today, published=True,
         )
+    try:
+        page = check_official.page_check(today)
+    except Exception as exc:
+        page = check_official._PageCheck(
+            [f"FIVB page not checked: {type(exc).__name__}: {exc}"], False,
+        )
+    for line in page.lines:
+        print(line)
+    official_note = check_official.with_page_note(official_note, page)
     projections = {}
 
     print(f"timeline: {len(ev)} upcoming events -> {timeline}")

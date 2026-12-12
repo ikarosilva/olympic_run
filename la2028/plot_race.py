@@ -784,6 +784,15 @@ def main():
             check_official.compare(check_official.rows_from_standings(table), official),
             args.today, published=True,
         )
+    try:
+        page = check_official.page_check(args.today)
+    except Exception as exc:
+        page = check_official._PageCheck(
+            [f"FIVB page not checked: {type(exc).__name__}: {exc}"], False,
+        )
+    for line in page.lines:
+        print(line)
+    official_note = check_official.with_page_note(official_note, page)
     (HERE / "output").mkdir(exist_ok=True)
     projections = {}
 

@@ -11,6 +11,9 @@ Run from the repo root: python la2028/check_official.py
 from __future__ import annotations
 
 import csv
+import html
+import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from datetime import date
@@ -28,6 +31,16 @@ import vis
 HERE = Path(__file__).parent
 UNPUBLISHED = "official ranking not published yet"
 COLUMNS = ["team", "our rank", "FIVB rank", "our points", "FIVB points", "difference", "as_of"]
+PAGE_URLS = (
+    "https://www.fivb.com/beach-volleyball/rankings/ranking-women/olympic/",
+    "https://www.fivb.com/beach-volleyball/rankings/ranking-men/olympic/",
+)
+BASELINE = HERE / "data" / "fivb_olympic_page_baseline.json"
+HEADING_START = "The Olympic Ranking is established based on"
+PAGE_CHANGED = "FIVB Olympic ranking page changed: check the official LA28 list"
+PAGE_SUBTITLE = "FIVB page changed - check"
+USER_AGENT = "olympic-run/1.0"
+_page_cache = None
 
 
 def name_key(team_name: str) -> tuple[str, ...]:
@@ -161,6 +174,103 @@ def write_csv(path: Path, compared: list[dict], *, as_of: date | None = None) ->
             writer.writerow(written)
 
 
+def extract_heading(page_html: str) -> str:
+    """The ranking-description attribute only. The ranking table is ignored."""
+    if not page_html:
+        return ""
+    for quote in ('"', "'"):
+        pattern = rf"data-heading={quote}([^{quote}]*){quote}"
+        for value in re.findall(pattern, page_html):
+            text = html.unescape(value).strip()
+            if text.startswith(HEADING_START):
+                return text
+    return ""
+
+
+def _default_get(url: str) -> tuple[int, str]:
+    response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=30)
+    return response.status_code, response.text
+
+
+def load_baseline(path: Path | None = None) -> dict[str, str]:
+    data = json.loads((path or BASELINE).read_text(encoding="utf-8"))
+    return {row["url"]: row["text"] for row in data["pages"]}
+
+
+def page_check(on: date | None = None, *, get=None, baseline_path: Path | None = None,
+               use_cache: bool = True):
+    """One request per page. A failure is a warning, not a failed run.
+
+    The baseline file is never written. `on` is accepted so a run can stamp
+    the check; the stored date changes only when a person edits the baseline.
+    """
+    global _page_cache
+    if use_cache and get is None and baseline_path is None and _page_cache is not None:
+        return _page_cache
+    getter = get or _default_get
+    # `on` is the run date. This function does not write it back into the baseline.
+    lines = []
+    changed = False
+    try:
+        stored = load_baseline(baseline_path)
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        result = _PageCheck([f"FIVB page not checked: baseline unreadable ({exc})"], False)
+        return result
+    for url in PAGE_URLS:
+        try:
+            status, body = getter(url)
+        except Exception as exc:
+            lines.append(f"FIVB page not checked: {type(exc).__name__}: {exc}")
+            continue
+        if status == 404 and url == PAGE_URLS[1]:
+            lines.append("FIVB page not checked: men's Olympic ranking page was not found")
+            continue
+        if status != 200:
+            lines.append(f"FIVB page not checked: HTTP {status}")
+            continue
+        text = extract_heading(body or "")
+        if not text:
+            lines.append("FIVB page not checked: ranking description not found")
+            continue
+        previous = stored.get(url)
+        if previous is None or text != previous or "2023" not in text:
+            changed = True
+    if changed:
+        lines.append(PAGE_CHANGED)
+    result = _PageCheck(lines, changed)
+    if use_cache and get is None and baseline_path is None:
+        _page_cache = result
+    return result
+
+
+class _PageCheck:
+    def __init__(self, lines: list[str], changed: bool):
+        self.lines = lines
+        self.changed = changed
+
+    @property
+    def subtitle(self) -> str:
+        return PAGE_SUBTITLE if self.changed else ""
+
+
+def with_page_note(note: str, page: _PageCheck) -> str:
+    if not page.changed:
+        return note
+    if not note:
+        return page.subtitle
+    return f"{note} · {page.subtitle}"
+
+
+def append_page_note(path: Path) -> None:
+    """One extra row so the change line is in official_check.csv."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        write_csv(path, [])
+    with path.open("a", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, extrasaction="ignore")
+        writer.writerow({COLUMNS[0]: PAGE_CHANGED})
+
+
 def our_standings(on: date):
     events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
     results = ranking.fetch_results(on, events)
@@ -169,13 +279,24 @@ def our_standings(on: date):
 
 def main(on: date | None = None) -> int:
     on = on or rules.utc_today()
+    try:
+        page = page_check(on)
+    except Exception as exc:
+        page = _PageCheck([f"FIVB page not checked: {type(exc).__name__}: {exc}"], False)
+    for line in page.lines:
+        print(line)
     official = fetch(on)
+    path = HERE / "output" / "official_check.csv"
     if official is None:
         print(UNPUBLISHED)
+        if page.changed:
+            write_csv(path, [], as_of=on)
+            append_page_note(path)
         return 0
     compared = compare(rows_from_standings(our_standings(on)), official)
-    path = HERE / "output" / "official_check.csv"
     write_csv(path, compared, as_of=on)
+    if page.changed:
+        append_page_note(path)
     line = summary(compared, on, published=True)
     print(line)
     print(path)
