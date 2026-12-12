@@ -27,6 +27,10 @@ Open, in order:
       winner_key, total number of sets, and average points per set (per team and both teams
       together), derived from the set scores already in `matches.csv`. Unplayed or forfeited
       matches are flagged, not counted as zero.
+- [ ] Team table: add a "Points" column with each team's ranking total (best 12, est. where
+      estimated). Keep the event column ("Beach Elite": in / 9th / 17th) while an event is live,
+      since it shows places, not points; between events it can be dropped. Owner-approved change
+      to the locked layout.
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
