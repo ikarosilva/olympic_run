@@ -185,6 +185,44 @@ def test_roster_and_qualified_box_use_the_same_label():
     assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
 
 
+def test_teams_already_out_are_drawn_at_the_unverified_table_points():
+    today = date(2026, 12, 12)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    playing = [{
+        "gender": "W", "event": "Beach Elite Itapema", "team_key": "3-4",
+        "team_name": "C/D", "noc": "GER", "player1": 3, "player2": 4,
+    }, {
+        "gender": "W", "event": "Beach Elite Itapema", "team_key": "1-2",
+        "team_name": "A/B", "noc": "BRA", "player1": 1, "player2": 2,
+    }]
+    ranges = [
+        {"gender": "W", "team_key": "3-4", "team_name": "C/D", "noc": "GER",
+         "floor_place": 17, "ceiling_place": 17},
+        {"gender": "W", "team_key": "1-2", "team_name": "A/B", "noc": "BRA",
+         "floor_place": 9, "ceiling_place": 1},
+    ]
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=True,
+        playing=playing, live_ranges=ranges,
+    )
+    palette = colors.load_assigned()
+    ger = colors.hex_for("GER", palette)
+    texts = [artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text()]
+    finished = next(artist for artist in texts if artist.get_text() == "C/D 17th est.")
+    assert finished.get_color() == ger
+    assert not any(artist.get_text().endswith("est.") and artist.get_text().startswith("A/B") for artist in texts)
+    assert not any("No finished counting events" in artist.get_text() for artist in texts)
+    line = next(
+        artist for artist in fig.axes[0].lines
+        if artist.get_color() == ger and list(artist.get_ydata()) == [390, 390]
+    )
+    assert [value.date() if hasattr(value, "date") else value for value in line.get_xdata()] == [
+        date(2026, 12, 1), date(2026, 12, 14),
+    ]
+
+
 def test_roster_splits_out_teams_and_colours_them_without_overlap():
     today = date(2026, 12, 11)
     table = ranking.standings(ranking.empty_results(), today)

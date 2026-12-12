@@ -20,12 +20,16 @@ from matplotlib.patches import FancyBboxPatch
 import pandas as pd
 
 import colors
+import estimates
 import names
 import ranking
 import rules
 
 HERE = Path(__file__).parent
 SHOW = 20
+# Itapema lines stay on this span until the draw is final.
+ITAPEMA_LINE_START = date(2026, 12, 1)
+ITAPEMA_LINE_END = date(2026, 12, 14)
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -363,6 +367,69 @@ def _draw_live_ranges(ax, results: pd.DataFrame, live_ranges: list[dict], gender
     return ys
 
 
+def _finished_teams(live_ranges: list[dict] | None, gender: str, on_court: list[dict]) -> list[dict]:
+    """Teams whose place is already decided. Points come from the regulations table.
+
+    The table can still be unverified. These points are for the chart only.
+    """
+    by_key = {team.get("team_key"): team for team in on_court}
+    table = estimates.team_points()
+    found = []
+    for row in live_ranges or []:
+        if row.get("gender") not in (None, gender):
+            continue
+        floor, ceiling = row.get("floor_place"), row.get("ceiling_place")
+        if floor is None or ceiling is None or pd.isna(floor) or pd.isna(ceiling):
+            continue
+        if int(floor) != int(ceiling):
+            continue
+        points = table.get(int(floor))
+        if points is None:
+            continue
+        source = by_key.get(row.get("team_key"), row)
+        found.append({
+            "team": source,
+            "place": int(floor),
+            "points": int(points),
+            "key": row.get("team_key") or names.team_text(source),
+        })
+    found.sort(key=lambda item: (-item["points"], names.team_text(item["team"])))
+    return found
+
+
+def _draw_finished(ax, finished: list[dict], mapping: dict[str, str],
+                   palette: pd.DataFrame, used_styles: dict[str, set[str]]) -> list[int]:
+    """Flat line for each team already out, in that team's legend colour.
+
+    The line runs from 1 Dec 2026 to 14 Dec 2026. The colour is the same
+    country colour as the roster.
+    """
+    if not finished:
+        return []
+    grouped: dict[int, list[dict]] = {}
+    for item in finished:
+        grouped.setdefault(item["points"], []).append(item)
+    ys = []
+    for points, items in sorted(grouped.items()):
+        ys.append(points)
+        x = ITAPEMA_LINE_END + timedelta(days=4)
+        for item in items:
+            team = item["team"]
+            noc = str(team.get("noc") or "")
+            colour = colors.hex_for(noc, palette)
+            style = colors.linestyle_for(noc, "-", used_styles)
+            ax.plot(
+                [ITAPEMA_LINE_START, ITAPEMA_LINE_END], [points, points],
+                color=colour, linestyle=style, linewidth=1.6, marker="o",
+                markevery=[0], markersize=3.5, zorder=3, label="_nolegend_",
+            )
+            label = f"{names.team_text(team, mapping)} {_ordinal(item['place'])} est."
+            ax.text(x, points, label, color=colour, fontsize=6.5, va="center",
+                    ha="left", zorder=5, clip_on=False)
+            x = x + timedelta(days=len(label) + 3)
+    return ys
+
+
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
                 show_challenge: bool, playing: list[dict] | None = None,
@@ -393,7 +460,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         for quota in quotas
         if quota.gender == gender and quota.awarded_on <= today
     ]
-    label_map = _label_map(show, on_court, quota_rows)
+    label_map = _label_map(show, on_court, quota_rows, live_ranges)
     palette = colors.load_assigned()
     ys_all = []
     color_of: dict[str, object] = {}
@@ -439,6 +506,8 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ys_all.extend(_draw_live_ranges(
         ax, results, live_ranges or [], gender, today, best_n, color_of,
     ))
+    finished = _finished_teams(live_ranges, gender, on_court)
+    ys_all.extend(_draw_finished(ax, finished, label_map, palette, used_styles))
 
     drawn = {row["team_key"] for row in show}
     fresh = [team for team in on_court if team["team_key"] not in drawn]
@@ -458,6 +527,10 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     elif show:
         ax.text(0.5, 0.08, f"No cut line yet: fewer than {projection.places} teams clear the rules",
                 transform=ax.transAxes, ha="center", fontsize=11, color="0.3")
+    elif finished:
+        fig.text(0.012, 0.955,
+                 "Teams already out of Itapema. Height is the unverified Beach Elite table (est.), not official VIS points.",
+                 fontsize=9, color="0.25", va="top")
     else:
         upcoming = ""
         later = [row for row in _events(events, gender)

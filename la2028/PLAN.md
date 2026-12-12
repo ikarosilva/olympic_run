@@ -119,7 +119,10 @@ drop the header for those). Public but undocumented: cache responses and keep re
    only while it can still reach the main draw). A finished team has floor = ceiling
    = its place. Points for those places are filled only when that format's table is
    verified. beach_elite_2026_v1 is unverified, so the places are filled and the
-   points stay blank. An unknown structure still records a place for teams already
+   points stay blank in the stored estimates. The race plot still draws a team
+   whose place is already decided, at that table's team points, labelled est.
+   Those points are not official and are not used in the ranking. An unknown
+   structure still records a place for teams already
    out, with no floor or ceiling. Official rank and points replace the estimate
    when the draw is final.]
 4. Does the Beach World Series (VIS type 3) count? The LA28 PDF (p3-4) names only the
