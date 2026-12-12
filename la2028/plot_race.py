@@ -232,38 +232,48 @@ def _widths(fig, artists) -> list[float]:
     return [artist.get_window_extent(renderer).width / fig.bbox.width for artist in artists]
 
 
-def _flow(fig, items: list[tuple[str, str]], *, x0: float, y: float, fontsize: float,
-          width: float = 0.96) -> tuple[list, float]:
-    """Place coloured texts in rows. Returns the artists and the next y above them."""
-    if not items:
-        return [], y
-    drafts = [_paint(fig, text, 0, 0, color, fontsize) for text, color in items]
-    for artist in drafts:
+def _boxed(fig, rows: list[list[tuple[str, str]]], x_left: float, y0: float) -> tuple[float, float, float, float]:
+    """Two-column block in a blue rounded box. Returns left, bottom, right, top."""
+    fontsize = 6.5
+    drafts: list[list] = []
+    for row in rows:
+        drafts.append([_paint(fig, text, 0, 0, color, fontsize) for text, color in row])
+    flat = [artist for row in drafts for artist in row]
+    for artist in flat:
         artist.set_alpha(0)
-    spans = _widths(fig, drafts)
-    gap = 0.012
-    rows: list[list[int]] = [[]]
-    used = 0.0
-    for i, span in enumerate(spans):
-        if rows[-1] and used + gap + span > width:
-            rows.append([])
-            used = 0.0
-        if rows[-1]:
-            used += gap
-        rows[-1].append(i)
-        used += span
-    line = 0.012
-    top = y + line * (len(rows) - 1)
-    artists = []
-    for row_i, indexes in enumerate(rows):
-        x = x0
-        yy = top - row_i * line
-        for index in indexes:
-            drafts[index].set_position((x, yy))
-            drafts[index].set_alpha(1)
-            artists.append(drafts[index])
-            x += spans[index] + gap
-    return artists, top + line
+    spans = _widths(fig, flat)
+    cursor = 0
+    row_spans = []
+    for row in drafts:
+        row_spans.append(spans[cursor:cursor + len(row)])
+        cursor += len(row)
+    left_w = max((pair[0] for pair in row_spans if pair), default=0.0)
+    gap = 0.02
+    line = 0.0115
+    x_right = x_left + left_w + gap
+    n = len(rows)
+    for row_i, row in enumerate(drafts):
+        y = y0 + (n - 1 - row_i) * line
+        xs = (x_left, x_right)
+        for col, artist in enumerate(row):
+            artist.set_position((xs[col], y))
+            artist.set_alpha(1)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    extent = fig.bbox
+    windows = [artist.get_window_extent(renderer) for artist in flat]
+    pad_x, pad_y = 0.008, 0.006
+    box_x = min(window.x0 for window in windows) / extent.width - pad_x
+    box_y = min(window.y0 for window in windows) / extent.height - pad_y
+    box_r = max(window.x1 for window in windows) / extent.width + pad_x
+    box_t = max(window.y1 for window in windows) / extent.height + pad_y
+    fig.add_artist(FancyBboxPatch(
+        (box_x, box_y), box_r - box_x, box_t - box_y,
+        boxstyle="round,pad=0.004,rounding_size=0.01",
+        facecolor="white", edgecolor="tab:blue", linewidth=0.8,
+        transform=fig.transFigure, zorder=2, clip_on=False,
+    ))
+    return box_x, box_y, box_r, box_t
 
 
 def _draw_roster(fig, teams: list[dict], mapping: dict[str, str], palette: pd.DataFrame,
@@ -286,29 +296,16 @@ def _draw_roster(fig, teams: list[dict], mapping: dict[str, str], palette: pd.Da
             else:
                 out.append((f"{label} {_ordinal(place)}", colour))
         title = _label(event)
-        # Drawn from the bottom of the figure upward, so Out sits under Still in.
-        if out:
-            sections.append((f"Out ({title})", out))
         if still:
             sections.append((f"Still in ({title})", still))
-    y = y0
-    tops = []
-    headers = []
+        if out:
+            sections.append((f"Out ({title})", out))
+    rows: list[list[tuple[str, str]]] = []
     for title, items in sections:
-        _, y = _flow(fig, items, x0=0.02, y=y, fontsize=6.5)
-        header = _paint(fig, title, 0.016, y, "0.15", 7)
-        headers.append(header)
-        y += 0.014
-        tops.append(y)
-    top = max(tops) if tops else y
-    box = FancyBboxPatch(
-        (0.008, y0 - 0.008), 0.97, max(top - y0 + 0.012, 0.02),
-        boxstyle="round,pad=0.003,rounding_size=0.003",
-        facecolor="white", edgecolor="0.45", linewidth=0.6,
-        transform=fig.transFigure, zorder=2, clip_on=False,
-    )
-    fig.add_artist(box)
-    return top
+        rows.append([(title, "0.15")])
+        for index in range(0, len(items), 2):
+            rows.append(items[index:index + 2])
+    return _boxed(fig, rows, 0.018, y0)
 
 
 def total_with_live(existing: list[int], extra, best_n: int) -> int | None:
@@ -480,33 +477,8 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ax.set_ylabel(f"Ranking points (best {best_n})")
     ax.xaxis.set_major_locator(mdates.MonthLocator())
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
-    if best_n == 12 and best_n == rules.BEST_N_RESULTS:
-        assumed = "Paris rule; the LA28 PDF does not set N"
-    elif best_n == rules.BEST_N_RESULTS:
-        assumed = "setting in rules.py; the LA28 PDF does not set N"
-    else:
-        assumed = "set for this run; the LA28 PDF does not set N"
-    cutoff_note = ""
-    if rules.RANKING_CUTOFF == rules.RANKING_CUTOFF_WINDOW[0]:
-        cutoff_note = " Events on or after 29 Feb 2028 are left out until FIVB sets the cut-off day."
-    # Drawn in the figure margin. A 3-line axes title sat on top of the "today" line.
     fig.text(0.012, 0.985, f"LA28 Olympic ranking race — {gender_name}", fontsize=15, va="top")
-    subtitle_y = 0.945
-    top = 0.88
-    if provisional:
-        fig.text(0.012, 0.948,
-                 "PROVISIONAL: 8-event minimum not yet reachable; ranked on points only",
-                 fontsize=11, color="darkred", va="top", fontweight="bold")
-        subtitle_y = 0.910
-        top = 0.84
-    faded = ("Faded = cannot reach 8 events before the cut-off."
-             if provisional else f"Faded = under {rules.MIN_RANKING_EVENTS} events.")
-    fig.text(0.012, subtitle_y,
-             f"As of {today:%d %b %Y}.  Solid = projected top {projection.places}.  "
-             f"Dashed = NOC cap.  Star = already qualified.  {faded}",
-             fontsize=9.5, va="top")
-    fig.text(0.012, subtitle_y - 0.033, f"Best {best_n} results ({assumed}).{cutoff_note}",
-             fontsize=9.5, va="top")
+    top = 0.94
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
     qualified = [
@@ -514,14 +486,15 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
          colors.hex_for(quota.noc, palette))
         for quota in quotas if quota.gender == gender and quota.awarded_on <= today
     ]
-    qualified.append((f"{rules.HOST_NOC} host place", "0.35"))
-    prefix = _paint(fig, "Already qualified, outside this race:", 0.01, 0.006, "0.35", 8)
-    prefix_w = _widths(fig, [prefix])[0]
-    _, qual_top = _flow(fig, qualified, x0=0.012 + prefix_w, y=0.006, fontsize=8, width=0.96 - prefix_w)
-    roster_top = qual_top
-    if on_court:
-        roster_top = _draw_roster(fig, on_court, label_map, palette, live_ranges, y0=qual_top + 0.012)
-    bottom = max(roster_top, qual_top) + 0.03
+    qualified.append((f"{rules.HOST_NOC} host place", colors.hex_for(rules.HOST_NOC, palette)))
+    qual_rows = [[("Already qualified", "0.15")]]
+    for index in range(0, len(qualified), 2):
+        qual_rows.append(qualified[index:index + 2])
+    y0 = 0.02
+    roster_box = _draw_roster(fig, on_court, label_map, palette, live_ranges, y0=y0) if on_court else None
+    qual_x = roster_box[2] + 0.03 if roster_box else 0.018
+    qual_box = _boxed(fig, qual_rows, qual_x, y0)
+    bottom = max(roster_box[3] if roster_box else 0.0, qual_box[3]) + 0.03
     fig.tight_layout(rect=(0, bottom, 1, top))
     return fig
 

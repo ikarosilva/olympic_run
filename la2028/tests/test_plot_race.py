@@ -137,7 +137,6 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
         events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
-    assert "PROVISIONAL: 8-event minimum not yet reachable; ranked on points only" in text
     assert "provisional cut" in text
     assert "Kraft/Cheng (USA) 1,840 pts, 1/8 events" in text
     cut = next(line for line in fig.axes[0].lines if line.get_linestyle() == "--" and line.get_ydata() is not None)
