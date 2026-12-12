@@ -121,10 +121,12 @@ drop the header for those). Public but undocumented: cache responses and keep re
    = its place. Points for those places are filled only when that format's table is
    verified. beach_elite_2026_v1 is unverified, so the places are filled and the
    points stay blank in the stored estimates. The race plot still draws a decided
-   place at that table's team points. Teams tied at the same points and date are
+   place at that table's team points, on the event's main-draw end date. A team
+   still in is drawn at its floor ("≥480 est." for an Itapema 9th) and ranked with
+   teams on the same points. Teams tied at the same points and date are
    one marker ("17th x8 - 390 est."). A team on their own line is marked with a
-   rank number. While the table is unverified the line is dashed, the marker is
-   hollow, and the table points end in "est." Those points are not official and
+   rank number. While the table is unverified the marker is
+   hollow and the table points end in "est." Those points are not official and
    are not used in the ranking. An unknown
    structure still records a place for teams already
    out, with no floor or ceiling. Official rank and points replace the estimate

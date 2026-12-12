@@ -1,11 +1,15 @@
 """The race figure has to draw with no events and has to use the computed cut."""
+import json
 from datetime import date, timedelta
 
 import pandas as pd
+import pytest
 
 import colors
+import estimates
 import plot_race
 import ranking
+import vis
 
 START = date(2026, 11, 1)
 
@@ -231,15 +235,11 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
     assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
     assert not any("No finished counting events" in artist.get_text() for artist in texts)
-    line = next(
-        artist for artist in fig.axes[0].lines
-        if list(artist.get_ydata()) == [390.0, 390.0] or list(artist.get_ydata()) == [390, 390]
-    )
+    line = next(artist for artist in fig.axes[0].lines if list(artist.get_ydata()) in ([390.0], [390]))
     assert line.get_linestyle() == "--"
     assert line.get_markerfacecolor() in ("none", "None")
-    assert [value.date() if hasattr(value, "date") else value for value in line.get_xdata()] == [
-        date(2026, 12, 1), date(2026, 12, 14),
-    ]
+    assert [_as_date(value) for value in line.get_xdata()] == [date(2026, 12, 13)]
+    assert "≥480 est." in words
 
 
 def test_roster_splits_out_teams_and_colours_them_without_overlap():
@@ -279,7 +279,8 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
     assert bra.get_color() == colors.hex_for("BRA", palette)
     joined = " ".join(words)
     assert "17th x" not in joined
-    assert "1" in words and "2" in words
+    assert "≥480 est." in words
+    assert "T1 x2 - ≥480 est." in words
 
 
 def test_tied_places_share_one_timeline_label():
@@ -298,21 +299,200 @@ def test_tied_places_share_one_timeline_label():
         ranges.append({
             "gender": "M", "team_key": key, "floor_place": 17, "ceiling_place": 17,
         })
+    events = _events()
+    events["gender"] = "M"
     fig = plot_race.plot_gender(
         gender="M", gender_name="men", results=ranking.empty_results(), projection=proj,
-        events=_events(), quotas=[], today=today, best_n=12, show_challenge=False,
+        events=events, quotas=[], today=today, best_n=12, show_challenge=False,
         playing=playing, live_ranges=ranges,
     )
     words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
     assert "17th x8 - 390 est." in words
     assert words.count("17th x8 - 390 est.") == 1
     assert not any("/" in word and word.endswith("est.") and word != "17th x8 - 390 est." for word in words)
-    flat = [
-        line for line in fig.axes[0].lines
-        if list(line.get_ydata()) in ([390, 390], [390.0, 390.0])
-    ]
+    flat = [line for line in fig.axes[0].lines if list(line.get_ydata()) in ([390], [390.0])]
     assert len(flat) == 1
+    assert [_as_date(value) for value in flat[0].get_xdata()] == [date(2026, 12, 13)]
     assert round(fig.get_size_inches()[0] * 120) == 1600
+
+
+def _as_date(value):
+    return value.date() if hasattr(value, "date") else value
+
+
+def _cache_rows(prefix: str, number: int, *, request_has: str | None = None):
+    """Rows already on disk. Does not call VIS."""
+    chosen = None
+    for path in vis.CACHE_DIR.glob(f"{prefix}-{number}-*.json"):
+        blob = json.loads(path.read_text(encoding="utf-8"))
+        if request_has and request_has not in str(blob.get("request") or ""):
+            continue
+        when = float(blob.get("fetched_at") or 0)
+        if chosen is None or when > chosen[0]:
+            chosen = (when, blob.get("payload", {}).get("data"))
+    if not chosen or not isinstance(chosen[1], list):
+        return None
+    return chosen[1]
+
+
+def _main_draw_end(number: int):
+    found = None
+    for path in vis.CACHE_DIR.glob("GetBeachTournamentList-*.json"):
+        blob = json.loads(path.read_text(encoding="utf-8"))
+        when = float(blob.get("fetched_at") or 0)
+        for row in blob.get("payload", {}).get("data") or []:
+            if not isinstance(row, dict) or int(row.get("no") or 0) != number:
+                continue
+            if not row.get("endDateMainDraw"):
+                continue
+            if found is None or when > found[0]:
+                found = (when, ranking._as_date(row["endDateMainDraw"]))
+    return None if found is None else found[1]
+
+
+def test_a_team_still_in_ranks_at_its_itapema_floor_and_counts_the_event():
+    """9th is 480 team points. A team still in ties with a team out on those points."""
+    today = date(2026, 12, 12)
+    ranges = [
+        {"gender": "W", "team_key": "1-2", "team_name": "Still/In", "noc": "BRA",
+         "floor_place": 9, "ceiling_place": 1, "player1": 1, "player2": 2, "tournament_no": 1},
+        {"gender": "W", "team_key": "3-4", "team_name": "Also/Ninth", "noc": "GER",
+         "floor_place": 9, "ceiling_place": 9, "player1": 3, "player2": 4, "tournament_no": 1},
+        {"gender": "W", "team_key": "5-6", "team_name": "Out/Low", "noc": "SUI",
+         "floor_place": 17, "ceiling_place": 17, "player1": 5, "player2": 6, "tournament_no": 1},
+    ]
+    playing = [
+        {"gender": "W", "team_key": item["team_key"], "team_name": item["team_name"],
+         "noc": item["noc"], "player1": item["player1"], "player2": item["player2"]}
+        for item in ranges
+    ]
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    rows, _ = plot_race._race_rows(proj, playing, ranges, [], "W", today, {})
+    by_name = {row["name"]: row for row in rows}
+    still, ninth, low = by_name["Still/In"], by_name["Also/Ninth"], by_name["Out/Low"]
+    assert still["status"] == "still in"
+    assert still["points"] == 480 and still["minimum"] is True and still["events"] == 1
+    assert plot_race._points_text(still["points"], still["estimated"], minimum=True) == "≥480 est."
+    assert ninth["status"] == "out 9th" and ninth["points"] == 480 and ninth["events"] == 1
+    assert still["rank"] == ninth["rank"] and still["tied"] and ninth["tied"]
+    assert low["points"] == 390 and low["events"] == 1
+    assert still["rank"] < low["rank"]
+    for row in rows:
+        if row["status"] != "still in":
+            continue
+        for other in rows:
+            if str(other["status"]).startswith("out") and other["points"] <= row["points"]:
+                assert row["rank"] <= other["rank"]
+
+
+def test_a_running_event_is_counted_with_finished_results():
+    today = date(2026, 12, 12)
+    key = ranking.team_key(1, 2)
+    table = ranking.standings(pd.DataFrame([_row(1, 2, "A/B", "BRA", 100)]), today,
+                              min_events_mode="strict")
+    proj = ranking.project(table, [], gender="W", as_of=today, min_events_mode="strict")
+    ranges = [{
+        "gender": "W", "team_key": key, "team_name": "A/B", "noc": "BRA",
+        "floor_place": 9, "ceiling_place": 1, "player1": 1, "player2": 2, "tournament_no": 1,
+    }]
+    playing = [{
+        "gender": "W", "team_key": key, "team_name": "A/B", "noc": "BRA", "player1": 1, "player2": 2,
+    }]
+    rows, _ = plot_race._race_rows(proj, playing, ranges, [], "W", today, {})
+    row = next(item for item in rows if item["key"] == key)
+    assert int(table.iloc[0]["n_events"]) == 1
+    assert row["events"] == 2
+    assert row["points"] == 480 and row["minimum"] is True
+    assert row["status"] == "still in"
+
+
+def test_cutoff_label_stays_inside_the_timeline_axes():
+    today = date(2026, 12, 12)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=False,
+    )
+    fig.canvas.draw()
+    label = next(text for text in fig.axes[0].texts if "cut-off window" in text.get_text())
+    assert label.get_ha() == "right"
+    assert label.get_clip_on()
+    renderer = fig.canvas.get_renderer()
+    box = label.get_window_extent(renderer)
+    left = fig.axes[0].get_window_extent(renderer)
+    right = fig.axes[1].get_window_extent(renderer)
+    assert box.x0 >= left.x0 - 1
+    assert box.x1 <= left.x1 + 1
+    assert box.y1 <= left.y1 + 1
+    assert box.x1 < right.x0
+
+
+def test_current_itapema_still_in_teams_rank_by_the_floor():
+    """The cached Itapema draws, read from disk. No VIS request."""
+    today = date(2026, 12, 12)
+    checked = 0
+    points_for = estimates.team_points()
+    for number, gender in ((9582, "M"), (9583, "W")):
+        teams = _cache_rows("GetBeachTeamList", number, request_has="IsInMainDraw")
+        matches = _cache_rows("GetBeachMatchList", number)
+        end = _main_draw_end(number)
+        if not teams or not matches or end is None:
+            continue
+        event = pd.Series({
+            "no": number, "name": "Beach Elite Itapema", "gender": gender, "type": 51,
+        })
+        live = estimates.estimates_for_event(
+            event, matches, teams, estimates.Catalogue(), today,
+        )
+        assert live
+        table = ranking.standings(ranking.empty_results(), today)
+        proj = ranking.project(table, [], gender=gender, as_of=today)
+        playing = [{
+            "gender": gender, "team_key": item["team_key"], "team_name": item.get("team_name"),
+            "noc": item.get("noc"), "player1": item.get("player1"), "player2": item.get("player2"),
+            "tournament_no": number,
+        } for item in live if item.get("floor_place") != item.get("ceiling_place")]
+        rows, _ = plot_race._race_rows(proj, playing, live, [], gender, today, {})
+        by_key = {item["team_key"]: item for item in live}
+        still = [row for row in rows if row["status"] == "still in"]
+        assert still
+        for row in still:
+            floor = int(by_key[row["key"]]["floor_place"])
+            assert row["points"] == points_for[floor]
+            assert row["minimum"] is True
+            assert row["events"] >= 1
+            assert plot_race._points_text(
+                row["points"], row["estimated"], minimum=True,
+            ) == f"≥{int(row['points'])} est."
+            for other in rows:
+                if str(other["status"]).startswith("out") and other["points"] is not None and other["points"] <= row["points"]:
+                    assert row["rank"] <= other["rank"]
+        main = [row for row in still if int(by_key[row["key"]]["floor_place"]) == 9]
+        assert main and {row["points"] for row in main} == {480}
+        events = pd.DataFrame([{
+            "no": number, "code": "ITAP", "name": "Beach Elite Itapema", "type": 51,
+            "gender": gender, "start": date(2026, 12, 10), "end": end,
+            "country": "BR", "status": 6,
+        }])
+        fig = plot_race.plot_gender(
+            gender=gender, gender_name="men" if gender == "M" else "women",
+            results=ranking.empty_results(), projection=proj, events=events, quotas=[],
+            today=today, best_n=12, show_challenge=False, playing=playing, live_ranges=live,
+        )
+        drawn = [
+            line for line in fig.axes[0].lines
+            if line.get_linestyle() == "--" and list(line.get_ydata()) in (
+                [480], [480.0], [390], [390.0], [300], [300.0], [256], [256.0],
+            )
+        ]
+        assert drawn
+        for line in drawn:
+            assert [_as_date(value) for value in line.get_xdata()] == [end]
+        checked += 1
+    if checked == 0:
+        pytest.skip("no Itapema cache")
 
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):

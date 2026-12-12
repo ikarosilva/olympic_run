@@ -29,9 +29,6 @@ TABLE_LIMIT = 30
 TOP_LINES = 10
 # 1600 px wide at the 120 dpi used when the plots are saved.
 FIGURE_SIZE = (1600 / 120, 8.0)
-# Itapema lines stay on this span until the draw is final.
-ITAPEMA_LINE_START = date(2026, 12, 1)
-ITAPEMA_LINE_END = date(2026, 12, 14)
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -272,10 +269,31 @@ def _rank_text(rank: int | None, tied: bool) -> str:
     return f"T{rank}" if tied else str(rank)
 
 
-def _points_text(points, estimated: bool) -> str:
+def _points_text(points, estimated: bool, *, minimum: bool = False) -> str:
     if points is None:
         return "—"
-    return f"{int(points)} est." if estimated else str(int(points))
+    body = f"≥{int(points)}" if minimum else str(int(points))
+    return f"{body} est." if estimated else body
+
+
+def _range_for(team: dict, ranges: list[dict] | None) -> dict | None:
+    for item in ranges or []:
+        if item.get("team_key") != team.get("team_key"):
+            continue
+        if item.get("gender") not in (None, team.get("gender")):
+            continue
+        return item
+    return None
+
+
+def _open_floor(item: dict | None) -> int | None:
+    """Lowest place a team still in can finish. A decided place is not a floor."""
+    if item is None:
+        return None
+    floor, ceiling = item.get("floor_place"), item.get("ceiling_place")
+    if _missing(floor) or _missing(ceiling) or int(floor) == int(ceiling):
+        return None
+    return int(floor)
 
 
 def _blank_row(team: dict, mapping: dict[str, str]) -> dict:
@@ -285,11 +303,41 @@ def _blank_row(team: dict, mapping: dict[str, str]) -> dict:
         "noc": str(team.get("noc") or ""),
         "points": None,
         "estimated": False,
+        "minimum": False,
         "events": 0,
         "status": "",
         "place": None,
+        "tournament_no": None,
         "team": team,
     }
+
+
+def _apply_live(row: dict, team: dict, ranges: list[dict] | None, points_for: dict[int, int],
+                estimated_table: bool) -> None:
+    """A running event counts. A team still in is guaranteed its floor points."""
+    item = _range_for(team, ranges)
+    if item is None:
+        return
+    if item.get("tournament_no") is not None:
+        row["tournament_no"] = int(item["tournament_no"])
+    row["events"] = int(row["events"]) + 1
+    place = _finished_place(team, ranges)
+    floor = _open_floor(item)
+    if place is not None:
+        row["status"] = f"out {_ordinal(place)}"
+        row["place"] = place
+        if row["points"] is None:
+            points = points_for.get(place)
+            if points is not None:
+                row["points"] = int(points)
+                row["estimated"] = estimated_table
+        return
+    if floor is not None:
+        points = points_for.get(floor)
+        if points is not None and (row["points"] is None or int(points) > int(row["points"])):
+            row["points"] = int(points)
+            row["estimated"] = estimated_table
+            row["minimum"] = True
 
 
 def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges: list[dict] | None,
@@ -330,20 +378,15 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             row["team"] = team
             row["name"] = names.team_text(team, mapping)
             row["noc"] = str(team.get("noc") or row["noc"])
-        place = _finished_place(team, live_ranges)
+        _apply_live(row, team, live_ranges, points_for, estimated_table)
+        if _range_for(team, live_ranges) is None:
+            row["events"] = int(row["events"]) + 1
+            number = team.get("tournament_no")
+            if number is not None:
+                row["tournament_no"] = int(number)
         players = frozenset(int(n) for n in (team.get("player1"), team.get("player2")) if n is not None)
-        if place is not None:
-            row["status"] = f"out {_ordinal(place)}"
-            row["place"] = place
-            if row["points"] is None:
-                points = points_for.get(place)
-                if points is not None:
-                    row["points"] = int(points)
-                    row["estimated"] = estimated_table
-        elif players and players in qualified_ids:
-            row["status"] = "already qualified"
-        else:
-            row["status"] = "still in"
+        if not row["status"]:
+            row["status"] = "already qualified" if players and players in qualified_ids else "still in"
     qualified_names = []
     for quota in quotas:
         if quota.gender != gender or quota.awarded_on > today:
@@ -382,16 +425,9 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             "gender": item.get("gender"),
         }
         row = _blank_row(team, mapping)
-        place = _finished_place(team, [item])
-        if place is None:
+        _apply_live(row, team, [item], points_for, estimated_table)
+        if not row["status"]:
             row["status"] = "still in"
-        else:
-            row["status"] = f"out {_ordinal(place)}"
-            row["place"] = place
-            points = points_for.get(place)
-            if points is not None:
-                row["points"] = int(points)
-                row["estimated"] = estimated_table
         by_key[row["key"]] = row
     rows = list(by_key.values())
     rows.sort(key=lambda row: (
@@ -437,7 +473,7 @@ def _draw_side_table(ax, rows: list[dict], qualified: list[str], palette: pd.Dat
             _rank_text(row["rank"], row["tied"]),
             row["name"],
             row["noc"],
-            _points_text(row["points"], row["estimated"]),
+            _points_text(row["points"], row["estimated"], minimum=row["minimum"]),
             str(row["events"]),
             row["status"],
         )
@@ -464,8 +500,17 @@ def _draw_side_table(ax, rows: list[dict], qualified: list[str], palette: pd.Dat
             color=colors.hex_for(rules.HOST_NOC, palette), va="top")
 
 
-def _flat_series(points: int) -> tuple[list[date], list[int]]:
-    return [ITAPEMA_LINE_START, ITAPEMA_LINE_END], [points, points]
+def _event_end(events: pd.DataFrame, gender: str, tournament_no) -> date | None:
+    """Main-draw end of this event. One elite on the calendar is enough when the number is missing."""
+    rows = _events(events, gender)
+    if tournament_no is not None:
+        for row in rows:
+            if int(row["no"]) == int(tournament_no) and row.get("end") is not None:
+                return row["end"]
+    elites = [row["end"] for row in rows if row.get("type") == ranking.vis.TYPE_BEACH_ELITE and row.get("end")]
+    if len(elites) == 1:
+        return elites[0]
+    return None
 
 
 def _cumulative(results: pd.DataFrame, team_key: str, dates: list[date], best_n: int):
@@ -506,8 +551,9 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     x1 = rules.RANKING_CUTOFF_WINDOW[1] + timedelta(days=6)
     ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1],
                color="0.5", alpha=0.15, zorder=0)
-    ax.text(rules.RANKING_CUTOFF_WINDOW[0], 0.99, "Olympic Ranking\ncut-off window (TBC)",
-            transform=ax.get_xaxis_transform(), fontsize=9, color="0.35", va="top")
+    ax.text(rules.RANKING_CUTOFF_WINDOW[1], 0.96, "Olympic Ranking\ncut-off window (TBC)",
+            transform=ax.get_xaxis_transform(), fontsize=8, color="0.35",
+            va="top", ha="right", clip_on=True)
     published_through = ranking.last_published_counting_end(events)
     _draw_calendar(ax, events, gender, today, show_challenge, published_through)
 
@@ -524,11 +570,13 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     )
     dates = [d for d in ranking.window_dates(results, gender) if d <= today]
     for row in rows:
-        if row["estimated"] or row["points"] is None:
-            row["xs"], row["ys"] = ([], [])
-            if row["estimated"]:
-                row["xs"], row["ys"] = _flat_series(row["points"])
-            row["end"] = ITAPEMA_LINE_END if row["estimated"] else None
+        if row["points"] is None:
+            row["xs"], row["ys"], row["end"] = [], [], None
+            continue
+        if row["estimated"]:
+            end = _event_end(events, gender, row.get("tournament_no"))
+            row["end"] = end
+            row["xs"], row["ys"] = ([end], [row["points"]]) if end is not None else ([], [])
             continue
         xs, ys = _cumulative(results, row["key"], dates, best_n)
         row["xs"], row["ys"] = xs, ys
@@ -538,7 +586,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     for row in rows:
         if row["points"] is None or not row["ys"]:
             continue
-        groups.setdefault((row["points"], row["end"], row.get("place"), row["estimated"]), []).append(row)
+        groups.setdefault((row["points"], row["end"], row["estimated"]), []).append(row)
     bundles = [group for group in groups.values() if len(group) > 1]
     singles = [group[0] for group in groups.values() if len(group) == 1]
     singles.sort(key=lambda row: (-row["points"], row["name"]))
@@ -550,8 +598,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     single_day = len(dates) < 2
     for group in bundles:
         sample = group[0]
-        xs, ys = (_flat_series(sample["points"]) if sample["estimated"]
-                  else (sample["xs"], sample["ys"]))
+        xs, ys = sample["xs"], sample["ys"]
         ys_all.extend(ys)
         estimated = sample["estimated"]
         colour = "0.35"
@@ -559,10 +606,12 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
             {"linestyle": "-", "linewidth": 1.6, "marker": "o", "markersize": 5}, estimated,
         )
         ax.plot(xs, ys, color=colour, zorder=3, label="_nolegend_", markevery=[0], **style)
-        if sample["place"] is not None:
-            label = f"{_ordinal(sample['place'])} x{len(group)} - {sample['points']}"
+        places = {row.get("place") for row in group}
+        if len(places) == 1 and None not in places:
+            label = f"{_ordinal(next(iter(places)))} x{len(group)} - {int(sample['points'])}"
         else:
-            label = f"{_rank_text(sample['rank'], True)} x{len(group)} - {sample['points']}"
+            shown = f"≥{int(sample['points'])}" if any(row.get("minimum") for row in group) else str(int(sample["points"]))
+            label = f"{_rank_text(sample['rank'], True)} x{len(group)} - {shown}"
         if estimated:
             label += " est."
         ax.text(xs[-1] + timedelta(days=3), ys[-1], label, color=colour, fontsize=8,
