@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+import colors
 import plot_race
 import ranking
 
@@ -49,6 +50,7 @@ def test_empty_race_saves(tmp_path):
     )
     text2 = " ".join(t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text")))
     assert "playing now (Itapema)" in text2
+    assert "Still in (Itapema)" in text2
     assert "A/B (BRA)" in text2
 
 
@@ -142,6 +144,54 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
     assert cut.get_linestyle() == "--"
     team = next(line for line in fig.axes[0].lines if "Kraft/Cheng" in (line.get_label() or ""))
     assert team.get_alpha() < 0.5
+
+
+def test_roster_splits_out_teams_and_colours_them_without_overlap():
+    today = date(2026, 12, 11)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    playing = []
+    ranges = []
+    for index, (name, noc, floor, ceiling) in enumerate((
+        ("A/B", "BRA", 9, 1),
+        ("C/D", "GER", 17, 17),
+        ("Longname/Longname", "USA", 25, 25),
+        ("E/F", "SUI", 9, 1),
+    )):
+        key = ranking.team_key(index * 2 + 1, index * 2 + 2)
+        playing.append({
+            "gender": "W", "event": "Beach Elite Itapema", "team_key": key,
+            "team_name": name, "noc": noc, "player1": index, "player2": index + 1,
+        })
+        ranges.append({
+            "gender": "W", "team_key": key, "floor_place": floor, "ceiling_place": ceiling,
+        })
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=[], today=today, best_n=12, show_challenge=True,
+        playing=playing, live_ranges=ranges,
+    )
+    texts = [artist for artist in fig.texts if artist.get_text()]
+    by_text = {artist.get_text(): artist for artist in texts}
+    assert "Still in (Itapema)" in by_text
+    assert "Out (Itapema)" in by_text
+    assert "A/B (BRA)" in by_text
+    assert "C/D (GER) 17th" in by_text
+    assert "Longna./Longna. (USA) 25th" in by_text
+    palette = colors.load_assigned()
+    assert by_text["C/D (GER) 17th"].get_color() == colors.hex_for("GER", palette)
+    assert by_text["A/B (BRA)"].get_color() == colors.hex_for("BRA", palette)
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    boxes = []
+    for artist in texts:
+        if artist.get_text() in ("A/B (BRA)", "E/F (SUI)", "C/D (GER) 17th", "Longna./Longna. (USA) 25th"):
+            window = artist.get_window_extent(renderer)
+            boxes.append((artist.get_position()[1], window.x0, window.x1))
+    boxes.sort()
+    for (y0, x0, x1), (y1, a0, a1) in zip(boxes, boxes[1:]):
+        if abs(y0 - y1) < 1e-6:
+            assert x1 <= a0 + 1 or a1 <= x0 + 1
 
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):

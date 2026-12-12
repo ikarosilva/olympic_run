@@ -16,6 +16,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 import pandas as pd
 
 import colors
@@ -186,22 +187,128 @@ def _label_map(*groups) -> dict[str, str]:
     return names.short_map(found)
 
 
-def _roster_text(teams: list[dict], mapping: dict[str, str] | None = None) -> str:
-    """Two columns of 'Name (NOC)' grouped by the event they are playing."""
-    blocks = []
-    by_event: dict[str, list[str]] = {}
+def _ordinal(place: int) -> str:
+    number = int(place)
+    if 10 <= number % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
+
+
+def _missing(value) -> bool:
+    return value is None or (isinstance(value, float) and pd.isna(value))
+
+
+def _finished_place(team: dict, ranges: list[dict] | None) -> int | None:
+    """Final place once floor and ceiling agree. An open range means the team is still in."""
+    row = None
+    for item in ranges or []:
+        if item.get("team_key") != team.get("team_key"):
+            continue
+        if item.get("gender") not in (None, team.get("gender")):
+            continue
+        row = item
+        break
+    if row is None:
+        return None
+    floor = row.get("floor_place")
+    ceiling = row.get("ceiling_place")
+    if not _missing(floor) and not _missing(ceiling) and int(floor) == int(ceiling):
+        return int(floor)
+    if _missing(floor) and _missing(ceiling) and not _missing(row.get("rank")):
+        return int(row["rank"])
+    return None
+
+
+def _paint(fig, text: str, x: float, y: float, color: str, fontsize: float):
+    return fig.text(x, y, text, fontsize=fontsize, color=color, va="bottom", ha="left",
+                    zorder=4)
+
+
+def _widths(fig, artists) -> list[float]:
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    return [artist.get_window_extent(renderer).width / fig.bbox.width for artist in artists]
+
+
+def _flow(fig, items: list[tuple[str, str]], *, x0: float, y: float, fontsize: float,
+          width: float = 0.96) -> tuple[list, float]:
+    """Place coloured texts in rows. Returns the artists and the next y above them."""
+    if not items:
+        return [], y
+    drafts = [_paint(fig, text, 0, 0, color, fontsize) for text, color in items]
+    for artist in drafts:
+        artist.set_alpha(0)
+    spans = _widths(fig, drafts)
+    gap = 0.012
+    rows: list[list[int]] = [[]]
+    used = 0.0
+    for i, span in enumerate(spans):
+        if rows[-1] and used + gap + span > width:
+            rows.append([])
+            used = 0.0
+        if rows[-1]:
+            used += gap
+        rows[-1].append(i)
+        used += span
+    line = 0.012
+    top = y + line * (len(rows) - 1)
+    artists = []
+    for row_i, indexes in enumerate(rows):
+        x = x0
+        yy = top - row_i * line
+        for index in indexes:
+            drafts[index].set_position((x, yy))
+            drafts[index].set_alpha(1)
+            artists.append(drafts[index])
+            x += spans[index] + gap
+    return artists, top + line
+
+
+def _draw_roster(fig, teams: list[dict], mapping: dict[str, str], palette: pd.DataFrame,
+                 ranges: list[dict] | None, y0: float = 0.030) -> float:
+    """Still-in and out lists. Returns the figure y just above the block."""
+    if not teams:
+        return 0.0
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
+    by_event: dict[str, list[dict]] = {}
     for team in teams:
-        label = names.team_text(team, mapping)
-        by_event.setdefault(team["event"], []).append(f"{label} ({team['noc']})")
-    for event, labels in by_event.items():
-        mid = (len(labels) + 1) // 2
-        left, right = labels[:mid], labels[mid:]
-        rows = [f"Playing now ({_label(event)})"]
-        for i, name in enumerate(left):
-            other = right[i] if i < len(right) else ""
-            rows.append(f"{name:<28}{other}")
-        blocks.append("\n".join(rows))
-    return "\n\n".join(blocks)
+        by_event.setdefault(team["event"], []).append(team)
+    for event, group in by_event.items():
+        still, out = [], []
+        for team in group:
+            place = _finished_place(team, ranges)
+            label = f"{names.team_text(team, mapping)} ({team['noc']})"
+            colour = colors.hex_for(team.get("noc", ""), palette)
+            if place is None:
+                still.append((label, colour))
+            else:
+                out.append((f"{label} {_ordinal(place)}", colour))
+        title = _label(event)
+        # Drawn from the bottom of the figure upward, so Out sits under Still in.
+        if out:
+            sections.append((f"Out ({title})", out))
+        if still:
+            sections.append((f"Still in ({title})", still))
+    y = y0
+    tops = []
+    headers = []
+    for title, items in sections:
+        _, y = _flow(fig, items, x0=0.02, y=y, fontsize=6.5)
+        header = _paint(fig, title, 0.016, y, "0.15", 7)
+        headers.append(header)
+        y += 0.014
+        tops.append(y)
+    top = max(tops) if tops else y
+    box = FancyBboxPatch(
+        (0.008, y0 - 0.008), 0.97, max(top - y0 + 0.012, 0.02),
+        boxstyle="round,pad=0.003,rounding_size=0.003",
+        facecolor="white", edgecolor="0.45", linewidth=0.6,
+        transform=fig.transFigure, zorder=2, clip_on=False,
+    )
+    fig.add_artist(box)
+    return top
 
 
 def total_with_live(existing: list[int], extra, best_n: int) -> int | None:
@@ -402,19 +509,19 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
              fontsize=9.5, va="top")
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
-    named = [
-        f"{names.team_text({'team_name': q.team_name}, label_map)} ({q.noc})"
-        for q in quotas if q.gender == gender and q.awarded_on <= today
+    qualified = [
+        (f"{names.team_text({'team_name': quota.team_name}, label_map)} ({quota.noc})",
+         colors.hex_for(quota.noc, palette))
+        for quota in quotas if quota.gender == gender and quota.awarded_on <= today
     ]
-    named.append(f"{rules.HOST_NOC} host place")
-    # The roster sits in the bottom margin, outside the axes, so it cannot cover events.
-    roster_h = 0.02 + 0.012 * max((len(on_court) + 1) // 2, 0)
-    bottom = 0.045 + (roster_h + 0.02 if on_court else 0)
-    fig.text(0.01, 0.012, "Already qualified, outside this race: " + "; ".join(named),
-             fontsize=8, color="0.25", va="bottom")
+    qualified.append((f"{rules.HOST_NOC} host place", "0.35"))
+    prefix = _paint(fig, "Already qualified, outside this race:", 0.01, 0.006, "0.35", 8)
+    prefix_w = _widths(fig, [prefix])[0]
+    _, qual_top = _flow(fig, qualified, x0=0.012 + prefix_w, y=0.006, fontsize=8, width=0.96 - prefix_w)
+    roster_top = qual_top
     if on_court:
-        fig.text(0.012, 0.032, _roster_text(on_court, label_map), fontsize=6.5, family="monospace", va="bottom",
-                 bbox=dict(boxstyle="round", facecolor="white", edgecolor="tab:blue", alpha=0.94))
+        roster_top = _draw_roster(fig, on_court, label_map, palette, live_ranges, y0=qual_top + 0.012)
+    bottom = max(roster_top, qual_top) + 0.03
     fig.tight_layout(rect=(0, bottom, 1, top))
     return fig
 
