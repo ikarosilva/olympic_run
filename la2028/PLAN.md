@@ -113,7 +113,7 @@ drop the header for those). Public but undocumented: cache responses and keep re
 ## Plot (one per gender)
 
 Race plot layout as of 12 Dec 2026 is the owner's reference; do not change formatting unless asked.
-On 12 Dec 2026 the owner asked for a tighter page. The title is one line, "LA 2028 Race - Women - 12 Dec 2026" (or Men; the date is the as-of day). Nothing else sits above the timeline. The estimate note, and any official-check or FIVB-page note, sit under the table and only when they apply. Table text, axis tick labels, event labels and tie-marker labels are 22 pt. Outer margins are tight, the gap under the title and between the timeline and the table is small, and the timeline panel is shorter than the table, with the y-axis top just above the highest marker. The x-axis range is unchanged. The figure background is flat #F3E7CF and the axes interior is #FBF6EC. The page uses a generated sand grain, `la2028/site/sand.png`, on the same #F3E7CF, with text #222. The figure stays 2400 px wide.
+On 12 Dec 2026 the owner asked for a tighter page, then to stop the 22 pt text colliding. The title is one line, "LA 2028 Race - Women - 12 Dec 2026" (or Men; the date is the as-of day), at 20 pt. Table text, axis tick labels, event labels and tie-marker labels are 18 pt. Nothing else sits above the timeline. The estimate note, and any official-check or FIVB-page note, sit under the table and only when they apply. Tie-marker labels keep the tier or place and the team count only ("T1 x8", "17th x8"); the points stay on the y-axis and the hollow marker plus the note under the table mark an estimate. Those labels sit to the right of the marker. If that would cross the World Series Dubai band they move left of the Itapema line, or onto a light box if that still collides. Event labels stay off the event lines: "Europe (TBC)", "Worlds NL 13-22 Aug 2027", "WS Dubai". Each table column is as wide as its longest entry, so the team, the NOC and the status do not touch. The ranking stays in three blocks when there are more than 30 rows, with no "+N more". Outer margins are tight, the gap under the title and between the timeline and the table is small, and the timeline panel is shorter than the table, with the y-axis top just above the highest marker. The x-axis range is unchanged. The figure background is flat #F3E7CF and the axes interior is #FBF6EC. The page uses a generated sand grain, `la2028/site/sand.png`, on the same #F3E7CF, with text #222 and a system sans-serif stack. There is no visible page heading: the tab title and a visually hidden h1 are "LA 2028 Beach Volleyball Olympic Race", and the figure titles carry the name and date. The estimate note and the IOC PDF link stay at the bottom. The figure stays 2400 px wide.
 
 - Cumulative points over time for the top ~20 teams, from 1 Dec 2026 to the cut-off window.
   Until a result changes the total, the line is flat from 1 Dec through the as-of day.
@@ -122,7 +122,8 @@ On 12 Dec 2026 the owner asked for a tighter page. The title is one line, "LA 20
   height. The ranking below is two or three columns, read from the left, each
   filled top to bottom. Columns are #, Team (NOC), and Status, with Status
   beside the team. The NOC is in the country colour. Every team is listed.
-  Width is 2400 px. The table, axis ticks, event labels and tie markers are 22 pt.
+  Width is 2400 px. The table, axis ticks, event labels and tie markers are 18 pt;
+  the figure title is 20 pt.
 - Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ in the
   table, status "over NOC cap"); marker = already qualified by another route; faded = under
   8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.
@@ -334,9 +335,10 @@ Steps:
 - [x] `update.py` writes `la2028/output/site/` from `la2028/site/index.html`
       (gitignored with the rest of `output/`). The page is `index.html`,
       `race_women.png`, `race_men.png`, and `timeline.png`. Plain HTML and inline
-      CSS, no JavaScript, no external fonts, scripts, or trackers. It shows the
-      UTC date, says points marked "est." are unofficial estimates and that this
-      is not an official FIVB/IOC ranking, and links the IOC qualification PDF.
+      CSS, no JavaScript, no external fonts, scripts, or trackers. The figure
+      titles carry the date. The page has no visible heading. It says points
+      marked "est." are unofficial estimates and that this is not an official
+      FIVB/IOC ranking, and links the IOC qualification PDF.
       No weather figure is on the page, so the Open-Meteo line is omitted.
 - [x] Preview the page locally: `la2028/output/site/` after `python la2028/update.py`.
 - [x] The `deploy` job in `.github/workflows/update.yml` publishes that directory

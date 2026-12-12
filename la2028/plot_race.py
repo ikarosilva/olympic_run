@@ -29,13 +29,13 @@ TOP_LINES = 10
 # The drawn series starts here. Points stay flat until a result changes them.
 SERIES_START = date(2026, 12, 1)
 # 2400 px wide at the 120 dpi used when the plots are saved.
-# The page shows this at about 1800 px, so 22 pt is about 27 px on screen.
 SAVE_DPI = 120
 FIGURE_WIDTH = 2400 / SAVE_DPI
-# Table, axis ticks, event labels and tie markers, one size.
-# 22 pt on 12 Dec 2026, up from 18 pt, so the wider page stays readable.
-MIN_FONT = 22
-LABEL_FONT = 22
+# 22 pt collided. 18 pt is the largest size that keeps labels apart.
+# The title is a step larger.
+MIN_FONT = 18
+LABEL_FONT = 18
+TITLE_FONT = 20
 # Figure matches the page. The axes interior is a lighter cream. No texture.
 PAGE = "#F3E7CF"
 CREAM = "#FBF6EC"
@@ -61,7 +61,7 @@ def _label(name: str) -> str:
     name = re.sub(r"^(BPT |Beach )?Elite( -)? ", "", name or "").strip()
     name = name.replace("FIVB Beach Volleyball ", "").strip()
     if re.fullmatch(r"-?\s*Europe", name):
-        return "Europe (venue TBC)"
+        return "Europe (TBC)"
     return name or "Event"
 
 
@@ -97,27 +97,32 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
         label = " + ".join(_label(row["name"]) for row in grp)
         live = start is not None and start <= today <= end
         ax.axvline(end, color="tab:blue", linestyle="-" if live else ":", linewidth=2, alpha=0.45, zorder=0)
-        # A live label sits to the right of the event, as on the timeline, so it misses the today line.
-        ax.text(end + timedelta(days=4 if live else 0), 0.02 + 0.16 * (i % 3),
-                label + (" (this week)" if live else ""),
-                rotation=90, transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="tab:blue",
-                ha="left" if live else "right", va="bottom", alpha=0.9)
+        # Sit clear of the event line: live labels to the right, the rest to the left.
+        if live:
+            lx, ha = end + timedelta(days=3), "left"
+        else:
+            lx, ha = end - timedelta(days=3), "right"
+        ax.text(lx, 0.02 + 0.16 * (i % 3), label, rotation=90, transform=ax.get_xaxis_transform(),
+                fontsize=LABEL_FONT, color="tab:blue", ha=ha, va="bottom", alpha=0.9)
     for row in ev:
         if row["type"] != ranking.vis.TYPE_WORLD_SERIES:
             continue
         start = row["start"] or row["end"]
         ax.axvspan(start, row["end"] + timedelta(days=1), color="tab:cyan", alpha=0.35, zorder=0)
-        ax.text(start, 0.90, "World Series\n" + _label(row["name"]).replace("Beach World Series ", ""),
-                transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="tab:cyan", va="top", ha="left")
+        city = _label(row["name"]).replace("Beach World Series ", "")
+        ax.text(row["end"] + timedelta(days=3), 0.78, f"WS {city}", transform=ax.get_xaxis_transform(),
+                fontsize=LABEL_FONT, color="tab:cyan", va="center", ha="left")
     for row in ev:
         if row["type"] != ranking.vis.TYPE_WORLD_CHAMPS:
             continue
         start = row["start"] or row["end"]
         ax.axvspan(start, row["end"] + timedelta(days=1), color="tab:orange", alpha=0.35, zorder=0)
-        where = row["country"] + ", " if row.get("country") else ""
-        when = f"{start:%d %b}–{row['end']:%d %b %Y}"
-        ax.text(start, 0.98, f"World Championships\n{where}{when}",
-                transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="tab:orange", va="top", ha="right")
+        where = (row.get("country") or "").strip()
+        prefix = f"Worlds {where} " if where else "Worlds "
+        when = f"{start.day}-{row['end'].day} {row['end']:%b %Y}"
+        ax.text(row["end"] + timedelta(days=3), 0.90, f"{prefix}{when}",
+                transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="tab:orange",
+                va="top", ha="left")
     if show_challenge:
         for row in ev:
             if row["type"] != ranking.vis.TYPE_CHALLENGE:
@@ -129,8 +134,10 @@ def _draw_calendar(ax, events: pd.DataFrame, gender: str, today: date, show_chal
     if last is not None and last < rules.RANKING_CUTOFF_WINDOW[0]:
         ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
                    hatch="//", edgecolor="#C9BBA4", linewidth=0, zorder=0)
-        ax.text(last + timedelta(days=8), 0.42, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
-                transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="0.45")
+        ax.text(rules.RANKING_CUTOFF_WINDOW[0] - timedelta(days=6), 0.48,
+                f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
+                transform=ax.get_xaxis_transform(), fontsize=LABEL_FONT, color="0.45",
+                ha="right", va="center")
 
 
 def _off_track(row: dict) -> bool:
@@ -568,6 +575,23 @@ def _footer_notes(rows: list[dict], official_note: str) -> list[str]:
     return notes
 
 
+def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
+    """Width of each (text, weight) as a fraction of the axes width."""
+    if not items:
+        return []
+    artists = [
+        ax.text(0, -1, text, fontsize=MIN_FONT, fontweight=weight, alpha=0, clip_on=False)
+        for text, weight in items
+    ]
+    ax.figure.canvas.draw()
+    renderer = ax.figure.canvas.get_renderer()
+    axes_px = ax.get_window_extent(renderer).width
+    widths = [artist.get_window_extent(renderer).width / axes_px for artist in artists]
+    for artist in artists:
+        artist.remove()
+    return widths
+
+
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
                 projection: ranking.Projection, notes: list[str]) -> None:
     """Every team, in columns read left to right: #, Team (NOC), Status."""
@@ -586,42 +610,73 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     slots = per + 1 + footer
     step = 0.98 / slots
     gutter = 0.016
-    width = (1.0 - gutter * (blocks - 1)) / blocks
     columns = [shown[i * per:(i + 1) * per] for i in range(blocks)]
-    for block, group in enumerate(columns):
-        origin = block * (width + gutter)
-        y = 0.99
-        placed = []
-        name_right = origin
-        ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
-                color="0.25", va="top")
-        y -= step
+    # Column x positions come from the longest entry, so the name, NOC and status never meet.
+    measured: list[tuple[str, str]] = [("#  Team (NOC)", "bold"), ("Status", "bold"),
+                                       ("— projected cut —", "normal")]
+    groups_meta: list[list[tuple]] = []
+    for group in columns:
+        meta = []
         for row in group:
             if row.get("cut"):
+                meta.append(None)
+                continue
+            rank, name, noc, status = (
+                _rank_label(row), row["name"], f"({row['noc']})", _status_text(row),
+            )
+            measured.extend([(rank, "normal"), (name, "normal"), (noc, "normal"), (status, "normal")])
+            meta.append((rank, name, noc, status, _over_cap(row), row["noc"]))
+        groups_meta.append(meta)
+    widths = _data_widths(ax, measured)
+    cursor = 0
+    header_w, status_header_w, cut_w = widths[cursor:cursor + 3]
+    cursor += 3
+    gap = MIN_FONT * (ax.figure.dpi / 72) * 0.55 / ax.get_window_extent().width
+    specs = []
+    for meta in groups_meta:
+        rank_w = name_w = noc_w = status_w = 0.0
+        for item in meta:
+            if item is None:
+                continue
+            rank_w = max(rank_w, widths[cursor])
+            name_w = max(name_w, widths[cursor + 1])
+            noc_w = max(noc_w, widths[cursor + 2])
+            status_w = max(status_w, widths[cursor + 3])
+            cursor += 4
+        status_w = max(status_w, status_header_w)
+        left = max(header_w, rank_w + gap + name_w + gap + noc_w)
+        specs.append({
+            "meta": meta, "rank_w": rank_w, "name_w": name_w,
+            "left": left, "span": max(left + gap + status_w, cut_w),
+        })
+    block_gutter = max(gap * 2, gutter)
+    content = sum(spec["span"] for spec in specs) + block_gutter * (len(specs) - 1)
+    extra = max(0.0, 0.995 - content) / max(1, len(specs) - 1) if len(specs) > 1 else 0.0
+    origin = 0.0
+    for spec in specs:
+        rank_x = origin
+        name_x = rank_x + spec["rank_w"] + gap
+        noc_x = name_x + spec["name_w"] + gap
+        status_x = origin + spec["left"] + gap
+        y = 0.99
+        ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
+                color="0.25", va="top")
+        ax.text(status_x, y, "Status", fontsize=MIN_FONT, fontweight="bold", color="0.25", va="top")
+        y -= step
+        for item in spec["meta"]:
+            if item is None:
                 ax.text(origin, y, "— projected cut —", fontsize=MIN_FONT, color="0.25", va="top")
                 y -= step
                 continue
-            capped = _over_cap(row)
+            rank, name, noc, status, capped, noc_code = item
             ink = "0.45" if capped else "0.1"
-            rank = ax.text(origin, y, _rank_label(row), fontsize=MIN_FONT, color=ink, va="top")
-            name = ax.text(_text_right(ax, rank) + 0.004, y, row["name"], fontsize=MIN_FONT,
-                           color=ink, va="top")
-            noc_colour = "0.45" if capped else colors.hex_for(row["noc"], palette)
-            noc = ax.text(_text_right(ax, name) + 0.003, y, f"({row['noc']})", fontsize=MIN_FONT,
-                          color=noc_colour, va="top")
-            name_right = max(name_right, _text_right(ax, noc))
-            placed.append((y, _status_text(row), ink))
+            ax.text(rank_x, y, rank, fontsize=MIN_FONT, color=ink, va="top")
+            ax.text(name_x, y, name, fontsize=MIN_FONT, color=ink, va="top")
+            noc_colour = "0.45" if capped else colors.hex_for(noc_code, palette)
+            ax.text(noc_x, y, noc, fontsize=MIN_FONT, color=noc_colour, va="top")
+            ax.text(status_x, y, status, fontsize=MIN_FONT, color=ink, va="top")
             y -= step
-        status_x = name_right + 0.006
-        if status_x + 0.08 > origin + width:
-            status_x = origin + width
-            status_ha = "right"
-        else:
-            status_ha = "left"
-        ax.text(status_x, 0.99, "Status", fontsize=MIN_FONT, fontweight="bold", color="0.25",
-                va="top", ha=status_ha)
-        for row_y, status, ink in placed:
-            ax.text(status_x, row_y, status, fontsize=MIN_FONT, color=ink, va="top", ha=status_ha)
+        origin += spec["span"] + block_gutter + extra
     y = 0.99 - step * (1 + per)
     for line in qualified_lines:
         ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.2", va="top", clip_on=False)
@@ -692,6 +747,84 @@ def _mark_estimated(style: dict, estimated: bool) -> dict:
     return marked
 
 
+def _bundle_caption(group: list[dict]) -> str:
+    """Tier or place, and how many teams share the marker. Points stay on the axis."""
+    sample = group[0]
+    places = {row.get("place") for row in group}
+    count = len(group)
+    if len(places) == 1 and None not in places:
+        return f"{_ordinal(next(iter(places)))} x{count}"
+    return f"{_rank_text(sample['rank'], True)} x{count}"
+
+
+def _tie_guides(events: pd.DataFrame, gender: str) -> tuple[tuple[date, date] | None, date | None]:
+    dubai = None
+    itapema = None
+    for row in _events(events, gender):
+        name = str(row.get("name") or "").lower()
+        if row["type"] == ranking.vis.TYPE_WORLD_SERIES and "dubai" in name and row.get("end"):
+            dubai = (row["start"] or row["end"], row["end"])
+        if row["type"] == ranking.vis.TYPE_BEACH_ELITE and "itapema" in name and row.get("end"):
+            itapema = row["end"]
+    return dubai, itapema
+
+
+def _crosses_span(ax, artist, span: tuple[date, date]) -> bool:
+    renderer = ax.figure.canvas.get_renderer()
+    box = artist.get_window_extent(renderer)
+    left, _ = ax.transData.transform((mdates.date2num(span[0]), 0))
+    right, _ = ax.transData.transform((mdates.date2num(span[1] + timedelta(days=1)), 0))
+    return box.x1 > left and box.x0 < right
+
+
+def _place_tie_label(ax, x, y, text, colour, dubai, itapema):
+    """To the right of the marker. Clear of the Dubai band, else left of Itapema or on a cream box."""
+    spot = x + timedelta(days=4)
+    artist = ax.text(spot, y, text, color=colour, fontsize=LABEL_FONT,
+                     va="center", ha="left", clip_on=False, zorder=5)
+    if dubai is None:
+        return artist
+    ax.figure.canvas.draw()
+    if not _crosses_span(ax, artist, dubai):
+        return artist
+    if itapema is not None:
+        artist.set_ha("right")
+        artist.set_position((mdates.date2num(itapema - timedelta(days=3)), y))
+        ax.figure.canvas.draw()
+        renderer = ax.figure.canvas.get_renderer()
+        inside = artist.get_window_extent(renderer).x0 >= ax.get_window_extent(renderer).x0
+        if inside and not _crosses_span(ax, artist, dubai):
+            return artist
+    artist.set_ha("left")
+    artist.set_position((mdates.date2num(spot), y))
+    artist.set_bbox(dict(boxstyle="round,pad=0.12", facecolor=CREAM, edgecolor="none", alpha=0.94))
+    return artist
+
+
+def overlapping_texts(fig) -> list[tuple[str, str]]:
+    """Pairs of text boxes that overlap in the figure as it is saved."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    boxes = []
+    for artist in fig.findobj(match=lambda item: hasattr(item, "get_text") and hasattr(item, "get_window_extent")):
+        text = str(artist.get_text()).strip()
+        if not text or not artist.get_visible():
+            continue
+        try:
+            box = artist.get_window_extent(renderer).expanded(-1, -1)
+        except (ValueError, RuntimeError):
+            continue
+        if box.width <= 1 or box.height <= 1:
+            continue
+        boxes.append((text.replace("\n", " "), box))
+    hits = []
+    for index, (left, box) in enumerate(boxes):
+        for right, other in boxes[index + 1:]:
+            if box.overlaps(other):
+                hits.append((left[:80], right[:80]))
+    return hits
+
+
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
                 show_challenge: bool, playing: list[dict] | None = None,
@@ -715,7 +848,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     blocks = _table_blocks(max(shown_count, 1))
     per = max(1, (shown_count + blocks - 1) // blocks)
     notes = _footer_notes(rows, official_note)
-    row_in = MIN_FONT * 1.15 / 72
+    row_in = MIN_FONT * 1.35 / 72
     # One header row, the ranking, and the notes under the table.
     table_h = row_in * (per + 6 + len(notes))
     # Shorter than the table: the series is a few flat lines, not a filled chart.
@@ -762,6 +895,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     singles.sort(key=lambda row: (-row["points"], row["name"]))
     singles = singles[:TOP_LINES]
 
+    dubai, itapema = _tie_guides(events, gender)
     ys_all: list[int] = []
     color_of: dict[str, object] = {}
     used_styles: dict[str, set[str]] = {}
@@ -776,16 +910,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
             {"linestyle": "-", "linewidth": 1.6, "marker": "o", "markersize": 5}, estimated,
         )
         ax.plot(xs, ys, color=colour, zorder=3, label="_nolegend_", markevery=[0], **style)
-        places = {row.get("place") for row in group}
-        if len(places) == 1 and None not in places:
-            label = f"{_ordinal(next(iter(places)))} x{len(group)} - {int(sample['points'])}"
-        else:
-            shown = f"≥{int(sample['points'])}" if any(row.get("minimum") for row in group) else str(int(sample["points"]))
-            label = f"{_rank_text(sample['rank'], True)} x{len(group)} - {shown}"
-        if estimated:
-            label += " est."
-        ax.text(xs[-1] + timedelta(days=16), ys[-1], label, color=colour, fontsize=LABEL_FONT,
-                va="center", ha="left", clip_on=False, zorder=5)
+        _place_tie_label(ax, xs[-1], ys[-1], _bundle_caption(group), colour, dubai, itapema)
     for row in singles:
         xs, ys = row["xs"], row["ys"]
         if not xs:
@@ -857,7 +982,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     fig.subplots_adjust(left=0.11, right=0.985, bottom=0.01, top=0.96, hspace=0.2)
     _draw_table(side, rows, qualified_names, palette, projection, notes)
     day = rules.as_of_label(today).removeprefix("as of ")
-    fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=MIN_FONT, color=INK, y=0.992)
+    fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=TITLE_FONT, color=INK, y=0.992)
     return fig
 
 

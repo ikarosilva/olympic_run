@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LA28 Beach Volleyball Olympic Ranking Race</title>
+<title>LA 2028 Beach Volleyball Olympic Race</title>
 <style>
   body {
     box-sizing: border-box;
@@ -12,10 +12,21 @@
     padding: 0 12px;
     line-height: 1.4;
     color: #222;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
     background-color: #F3E7CF;
     background-image: url("sand.png");
   }
-  h1 { font-size: 1.35rem; margin: 0 0 0.2rem; }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   p { margin: 0.3rem 0; }
   a { color: #222; }
   a.plot { display: block; margin: 0 0 8px; }
@@ -23,8 +34,7 @@
 </style>
 </head>
 <body>
-<h1>LA28 Beach Volleyball Olympic Ranking Race</h1>
-<p>__AS_OF__</p>
+<h1 class="visually-hidden">LA 2028 Beach Volleyball Olympic Race</h1>
 <a class="plot" href="race_women.png"><img src="race_women.png" alt="Women's Olympic ranking race"></a>
 <a class="plot" href="race_men.png"><img src="race_men.png" alt="Men's Olympic ranking race"></a>
 <a class="plot" href="timeline.png"><img src="timeline.png" alt="Event timeline"></a>

@@ -174,15 +174,13 @@ _DATE_TOKEN = "__AS_OF__"
 def build_site(today: date, *, source: Path | None = None, dest: Path | None = None) -> Path:
     """Write output/site/ from site/index.html plus the three race plots.
 
-    The date token is filled in UTC. No weather figure is copied, so the
-    Open-Meteo attribution is left off the page.
+    The date is in the figure titles. A leftover date token is still filled in.
+    No weather figure is copied, so the Open-Meteo attribution is left off the page.
     """
     root = Path(__file__).resolve().parent
     source = source or (root / "output")
     dest = dest or (source / "site")
     template = (root / "site" / "index.html").read_text(encoding="utf-8")
-    if _DATE_TOKEN not in template:
-        raise RuntimeError("site template is missing the date token")
     page = template.replace(_DATE_TOKEN, f"{rules.as_of_label(today)} (UTC)")
     dest.mkdir(parents=True, exist_ok=True)
     for child in dest.iterdir():

@@ -283,7 +283,8 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
     assert bra.get_color() == colors.hex_for("BRA", palette)
     joined = " ".join(words)
     assert "17th x" not in joined
-    assert "T1 x2 - ≥480 est." in words
+    assert "T1 x2" in words
+    assert "T1 x2 - ≥480 est." not in words
 
 
 def test_tied_places_share_one_timeline_label():
@@ -310,15 +311,76 @@ def test_tied_places_share_one_timeline_label():
         playing=playing, live_ranges=ranges,
     )
     words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert "17th x8 - 390 est." in words
-    assert words.count("17th x8 - 390 est.") == 1
-    assert not any("/" in word and word.endswith("est.") and word != "17th x8 - 390 est." for word in words)
+    assert "17th x8" in words
+    assert words.count("17th x8") == 1
+    assert "17th x8 - 390 est." not in words
+    assert not any("/" in word and word.endswith("est.") for word in words)
     flat = [line for line in fig.axes[0].lines if _flat_level(line) == 390]
     assert len(flat) == 1
     assert [_as_date(value) for value in flat[0].get_xdata()] == [plot_race.SERIES_START, today]
     assert round(fig.get_size_inches()[0] * plot_race.SAVE_DPI) == 2400
-    assert plot_race.MIN_FONT == plot_race.LABEL_FONT == 22
-    assert fig.axes[0].xaxis.get_ticklabels()[0].get_fontsize() == 22
+    assert plot_race.MIN_FONT == plot_race.LABEL_FONT == 18
+    assert plot_race.TITLE_FONT == 20
+    assert fig.axes[0].xaxis.get_ticklabels()[0].get_fontsize() == 18
+
+
+def _busy_calendar(gender: str) -> pd.DataFrame:
+    return pd.DataFrame([
+        {"no": 1, "code": f"{gender}1", "name": "Beach Elite Itapema", "type": 51,
+         "gender": gender, "start": date(2026, 12, 10), "end": date(2026, 12, 13),
+         "country": "BR", "status": 6},
+        {"no": 2, "code": f"{gender}2", "name": "Beach World Series Dubai", "type": 3,
+         "gender": gender, "start": date(2027, 1, 20), "end": date(2027, 1, 24),
+         "country": "UAE", "status": 1},
+        {"no": 3, "code": f"{gender}3", "name": "FIVB Beach Volleyball World Championships", "type": 4,
+         "gender": gender, "start": date(2027, 8, 13), "end": date(2027, 8, 22),
+         "country": "NL", "status": 1},
+        {"no": 4, "code": f"{gender}4", "name": "Europe", "type": 51,
+         "gender": gender, "start": date(2027, 6, 1), "end": date(2027, 6, 6),
+         "country": "", "status": 1},
+        {"no": 5, "code": f"{gender}5", "name": "Beach Elite Doha", "type": 51,
+         "gender": gender, "start": date(2027, 2, 10), "end": date(2027, 2, 14),
+         "country": "QA", "status": 1},
+        {"no": 6, "code": f"{gender}6", "name": "Beach Elite Recife", "type": 51,
+         "gender": gender, "start": date(2027, 2, 17), "end": date(2027, 2, 21),
+         "country": "BR", "status": 1},
+    ])
+
+
+def test_text_boxes_do_not_overlap_for_either_gender():
+    today = date(2026, 12, 12)
+    roster = [
+        ("A/B", "BRA", 9, 1),
+        ("C/D", "NED", 33, 33),
+        ("Longname/Longname", "USA", 25, 25),
+        ("E/F", "SUI", 9, 1),
+    ] + [(f"P{index}/Q{index}", "GER", 17, 17) for index in range(6)]
+    for gender, name in (("W", "women"), ("M", "men")):
+        table = ranking.standings(ranking.empty_results(), today)
+        proj = ranking.project(table, [], gender=gender, as_of=today)
+        playing, ranges = [], []
+        for index, (team, noc, floor, ceiling) in enumerate(roster):
+            key = ranking.team_key(index * 2 + 1, index * 2 + 2)
+            playing.append({
+                "gender": gender, "event": "Beach Elite Itapema", "team_key": key,
+                "team_name": team, "noc": noc, "player1": index, "player2": index + 40,
+            })
+            ranges.append({
+                "gender": gender, "team_key": key, "floor_place": floor, "ceiling_place": ceiling,
+            })
+        fig = plot_race.plot_gender(
+            gender=gender, gender_name=name, results=ranking.empty_results(), projection=proj,
+            events=_busy_calendar(gender), quotas=[], today=today, best_n=12,
+            show_challenge=False, playing=playing, live_ranges=ranges,
+        )
+        hits = plot_race.overlapping_texts(fig)
+        assert hits == [], hits
+        words = [artist.get_text() for artist in fig.findobj(match=lambda item: hasattr(item, "get_text"))]
+        assert "WS Dubai" in words
+        assert "Europe (TBC)" in words
+        assert "Worlds NL 13-22 Aug 2027" in words
+        assert "(NED)" in words and "out 33rd" in words
+        assert not any(" x" in word and "est." in word for word in words)
 
 
 def _as_date(value):

@@ -45,7 +45,7 @@ def load_events(today: date) -> pd.DataFrame:
                              .str.replace("FIVB Beach Volleyball ", "")
                              .str.replace("Beach World Series ", "World Series ", regex=False)
                              .str.strip())
-    ev.loc[ev["label"].str.fullmatch(r"-?\s*Europe"), "label"] = "Europe (venue TBC)"
+    ev.loc[ev["label"].str.fullmatch(r"-?\s*Europe"), "label"] = "Europe (TBC)"
     ev.loc[ev["genders"] != "MW", "label"] += " (" + ev["genders"] + ")"
     return ev
 
@@ -60,8 +60,9 @@ def write_calendar(ev: pd.DataFrame, today: date, path: Path | None = None) -> P
     return path
 
 
-# Same 22 pt, 2400 px and cream as the race plot.
-_FONT = 22
+# Same 18 pt body, 20 pt title, 2400 px and cream as the race plot.
+_FONT = 18
+_TITLE = 20
 _WIDTH = 2400 / 120
 _PAGE = "#F3E7CF"
 _CREAM = "#FBF6EC"
@@ -80,7 +81,7 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
             transform=ax.get_xaxis_transform(), fontsize=_FONT, va="top")
     for i, (name, s, e) in enumerate(rules.Q_SERIES):
         ax.axvspan(s, e + timedelta(days=1), color="tab:purple", alpha=0.6)
-        ax.text(s, 0.02 + 0.18 * i, name, rotation=90, transform=ax.get_xaxis_transform(), fontsize=_FONT,
+        ax.text(s, 0.02 + 0.28 * i, name, rotation=90, transform=ax.get_xaxis_transform(), fontsize=_FONT,
                 color="tab:purple", ha="right", va="bottom")
     ax.axvspan(rules.GAMES[0], rules.GAMES[1], color="red", alpha=0.3)
     ax.text(rules.GAMES[1] + timedelta(days=3), 0.55, "LA28 Olympic Games\n14-30 Jul 2028",
@@ -95,21 +96,23 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
     for i, r in enumerate(elite.itertuples()):
         live = r.start <= today <= r.end
         ax.axvline(r.end, color="tab:blue", linestyle="-" if live else ":", linewidth=3, alpha=0.8)
-        ax.text(r.end + timedelta(days=3 if live else 0), 0.04 + 0.13 * (i % 3),
-                r.label + (" (this week)" if live else ""), rotation=90,
+        ax.text(r.end + timedelta(days=3 if live else -3), 0.03 + 0.16 * (i % 3),
+                r.label, rotation=90,
                 transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:blue",
                 ha="left" if live else "right", va="bottom",
                 weight="bold" if live else "normal")
     for r in ev[ev["category"] == "World Championships"].itertuples():
         ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:orange", alpha=0.6)
-        ax.text(r.start, 0.97, f"World Championships\n{r.country}, {r.start:%d %b}-{r.end:%d %b %Y}\n1 place",
-                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:orange", va="top", ha="right",
+        where = f"{r.country} " if r.country else ""
+        ax.text(r.end + timedelta(days=3), 0.90,
+                f"Worlds {where}{r.start.day}-{r.end.day} {r.end:%b %Y}",
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:orange", va="top", ha="left",
                 weight="bold")
     for r in ev[ev["category"] == "Beach World Series"].itertuples():
         ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:cyan", alpha=0.55)
-        counted = "counts" if rules.COUNT_WORLD_SERIES else "not counted"
-        ax.text(r.start, 0.62, f"World Series\n{r.label}\n{r.start:%d %b}–{r.end:%d %b %Y}\n({counted})",
-                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:cyan", va="top", ha="left")
+        city = str(r.label).removeprefix("World Series ").strip()
+        ax.text(r.end + timedelta(days=3), 0.78, f"WS {city}",
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:cyan", va="center", ha="left")
     if show_challenge:
         for r in ev[ev["category"] == "Challenge"].itertuples():
             ax.plot([r.end, r.end], [0, 0.03], color="tab:green", linewidth=3,
@@ -146,7 +149,7 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
     ax.tick_params(labelsize=_FONT, colors=_INK)
     ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.08), ncol=3, fontsize=_FONT, frameon=False)
     day = rules.as_of_label(today).removeprefix("as of ")
-    ax.set_title(f"LA 2028 Timeline - {day}", fontsize=_FONT, color=_INK, pad=4)
+    ax.set_title(f"LA 2028 Timeline - {day}", fontsize=_TITLE, color=_INK, pad=4)
     fig.tight_layout(pad=0.35)
     return fig
 
