@@ -20,6 +20,9 @@ Open, in order:
 - [ ] Archive, team height: add each player's height (cm) from VIS player data and the
       team's average height to `teams.csv` (keyed by player id). Missing height stays blank;
       the team average is blank unless both heights are known. Say which VIS field is used.
+- [ ] Archive, team age: each player's age in whole years at the event's start date, and the
+      team's average age, in `teams.csv`. Compute it from the VIS birth date but store only the
+      age, never the birth date itself (the repo is public). Missing stays blank.
 - [ ] Archive, match summary for every Beach Elite match: team ids (team_a_key, team_b_key),
       winner_key, total number of sets, and average points per set (per team and both teams
       together), derived from the set scores already in `matches.csv`. Unplayed or forfeited
