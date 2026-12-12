@@ -125,7 +125,9 @@ def test_cut_line_and_styles_come_from_the_rules():
         events=pd.DataFrame(), quotas=[quota], today=today, best_n=12, show_challenge=False,
     )
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
-    assert f"Projected cut  {proj.cut_points}" in text
+    assert f"projected cut: {proj.cut_points}" in text
+    assert "— projected cut —" in text
+    assert "✗" in text and "over NOC cap" in text
     lines = fig.axes[0].lines
     assert any(line.get_linestyle() == "--" for line in lines)
     assert any(line.get_marker() == "*" for line in lines)
@@ -423,11 +425,11 @@ def test_cutoff_label_stays_inside_the_timeline_axes():
     renderer = fig.canvas.get_renderer()
     box = label.get_window_extent(renderer)
     left = fig.axes[0].get_window_extent(renderer)
-    right = fig.axes[1].get_window_extent(renderer)
+    below = fig.axes[1].get_window_extent(renderer)
     assert box.x0 >= left.x0 - 1
     assert box.x1 <= left.x1 + 1
     assert box.y1 <= left.y1 + 1
-    assert box.x1 < right.x0
+    assert below.y1 <= left.y0 + 2
 
 
 def test_current_itapema_still_in_teams_rank_by_the_floor():
@@ -470,8 +472,9 @@ def test_current_itapema_still_in_teams_rank_by_the_floor():
             for other in rows:
                 if str(other["status"]).startswith("out") and other["points"] is not None and other["points"] <= row["points"]:
                     assert row["rank"] <= other["rank"]
-        main = [row for row in still if int(by_key[row["key"]]["floor_place"]) == 9]
-        assert main and {row["points"] for row in main} == {480}
+        open_floor = min(int(by_key[row["key"]]["floor_place"]) for row in still)
+        main = [row for row in still if int(by_key[row["key"]]["floor_place"]) == open_floor]
+        assert main and {row["points"] for row in main} == {points_for[open_floor]}
         events = pd.DataFrame([{
             "no": number, "code": "ITAP", "name": "Beach Elite Itapema", "type": 51,
             "gender": gender, "start": date(2026, 12, 10), "end": end,
@@ -485,7 +488,7 @@ def test_current_itapema_still_in_teams_rank_by_the_floor():
         drawn = [
             line for line in fig.axes[0].lines
             if line.get_linestyle() == "--" and list(line.get_ydata()) in (
-                [480], [480.0], [390], [390.0], [300], [300.0], [256], [256.0],
+                [660], [660.0], [480], [480.0], [390], [390.0], [300], [300.0], [256], [256.0],
             )
         ]
         assert drawn

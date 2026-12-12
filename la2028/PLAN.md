@@ -82,9 +82,15 @@ drop the header for those). Public but undocumented: cache responses and keep re
 
 - Cumulative points over time for the top ~20 teams, from 1 Nov 2026 to the cut-off window.
 - Event lines from the timeline plot in the background (Beach Elite, World Championships).
-- Line style: solid = projected top 14; dashed = over NOC cap; marker = already qualified by another
-  route; faded = under 8 events in strict mode, or unable to reach 8 before the cut-off in
-  provisional mode. The provisional cut line is dashed.
+- The figure is stacked: the timeline is full width on top, and the ranking table is full
+  width below it, in two or three equal blocks read from the left. Every team is listed.
+  Width is 1600 px. The smallest type is 24 pt. Each team is two lines so the
+  columns still fit.
+- Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ in the
+  table, status "over NOC cap"); marker = already qualified by another route; faded = under
+  8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.
+  The cut line is dashed. While the 8-event minimum cannot yet apply it is labelled a
+  provisional cut, and nobody is called qualified by the ranking.
 - Plot labels use the VIS team Name, split on "/". Each part is one player, in order, with
   whitespace collapsed. Player first and last names are used only to replace a part that is
   empty or garbled, and to grow a label when two different players would otherwise match.
@@ -101,8 +107,8 @@ drop the header for those). Public but undocumented: cache responses and keep re
   `python la2028/update.py --reassign-colors` is the only run that recolours a
   country already in the file. White and any colour below contrast 3:1 on white
   (WCAG 2.1 non-text) is left out. Two teams from one country share the colour
-  and take different line styles. The timeline shows a rank number, not a name.
-  Names are in the table beside it.
+  and take different line styles.   The timeline shows a rank number, not a name.
+  Names are in the table below it.
 - Both this plot and the timeline mark the calendar as published through the last counting event
   (`ranking.last_published_counting_end`). A later non-counting event, such as the U21 world
   championships on 31 Oct 2027 (VIS type 13), does not move that date.

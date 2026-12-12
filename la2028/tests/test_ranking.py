@@ -439,6 +439,41 @@ def test_noc_cap_keeps_two_teams():
     assert len(proj.qualifiers) == 3
 
 
+def test_a_third_team_over_the_noc_cap_is_skipped_and_the_cut_moves():
+    rows = [
+        _row(1, 2, "A", "BRA", 300),
+        _row(3, 4, "B", "BRA", 200),
+        _row(5, 6, "C", "BRA", 150),
+        _row(7, 8, "D", "SUI", 100),
+    ]
+    table = _table(rows, min_events=1)
+    proj = ranking.project(table, [], gender="W", as_of=AS_OF, places=3, min_events_mode="strict")
+    status = {row["team_key"]: row["status"] for row in proj.table.to_dict("records")}
+    assert status[ranking.team_key(1, 2)] == "qualifier"
+    assert status[ranking.team_key(3, 4)] == "qualifier"
+    assert status[ranking.team_key(5, 6)] == "noc_cap"
+    assert status[ranking.team_key(7, 8)] == "qualifier"
+    assert list(proj.qualifiers["team_key"]) == [
+        ranking.team_key(1, 2), ranking.team_key(3, 4), ranking.team_key(7, 8),
+    ]
+    assert proj.cut_points == 100
+
+
+def test_the_host_place_moves_the_cut_to_the_next_eligible_team():
+    rows = [
+        _row(1, 2, "US1", "USA", 300, gender="M"),
+        _row(3, 4, "US2", "USA", 200, gender="M"),
+        _row(5, 6, "Other", "BRA", 100, gender="M"),
+    ]
+    table = _table(rows, min_events=1)
+    proj = ranking.project(table, [], gender="M", as_of=AS_OF, places=2, min_events_mode="strict")
+    status = {row["team_key"]: row["status"] for row in proj.table.to_dict("records")}
+    assert status[ranking.team_key(1, 2)] == "qualifier"
+    assert status[ranking.team_key(3, 4)] == "noc_cap"
+    assert status[ranking.team_key(5, 6)] == "qualifier"
+    assert proj.cut_points == 100
+
+
 def test_usa_host_place_leaves_one_ranking_slot():
     rows = [
         _row(1, 2, "US1", "USA", 300, gender="M"),

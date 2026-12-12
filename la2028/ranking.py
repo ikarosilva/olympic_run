@@ -705,8 +705,6 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
                 status, note = "ineligible", "not enough counting events"
             elif players & other_players:
                 status, note = "qualified_other", "athlete already qualified"
-            elif record["noc"] and noc_counts[record["noc"]] >= max_per_noc:
-                status, note = "noc_cap", "NOC cap"
             elif players & ranking_players:
                 status, note = "shared_athlete", "athlete already in via the ranking"
             elif pending_worlds:
@@ -715,14 +713,18 @@ def project(table: pd.DataFrame, quotas: list[Quota], *, gender: str,
                 other_players |= players
                 if record["noc"]:
                     noc_counts[record["noc"]] += 1
-            elif len(qualifiers) < places:
+            elif len(qualifiers) >= places:
+                # Below the cut on points. A full NOC does not change that.
+                status = "outside"
+            elif record["noc"] and noc_counts[record["noc"]] >= max_per_noc:
+                # Points would take an open place, but the NOC already has two.
+                status, note = "noc_cap", "over NOC cap"
+            else:
                 status = "qualifier"
                 qualifiers.append(record)
                 ranking_players |= players
                 if record["noc"]:
                     noc_counts[record["noc"]] += 1
-            else:
-                status = "outside"
             row = dict(record)
             row["status"] = status
             row["note"] = note

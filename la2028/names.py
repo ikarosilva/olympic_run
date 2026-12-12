@@ -16,9 +16,10 @@ or by the first name when the last name is empty.
 A label longer than seven characters keeps the first six and a dot. The
 count is Unicode code points. If the cut ends on a space, hyphen or
 apostrophe, that character is dropped before the dot ("Marie-Sara" is
-"Marie."). A "Surname I." longer than seven characters keeps the initial,
-because that is the only difference between two players who share a surname.
-The surname is cut to five letters and a dot: "Capogrosso N." is "Capog. N."
+"Marie."). A comma in a short name becomes a space ("Mol, H." is "Mol H.").
+A trailing initial is added only when two different players on the same plot
+would otherwise share the short label. The surname is then cut to five letters
+and a dot: the Capogrosso brothers are "Capog. N." and "Capog. T."
 Data files keep the full name. Every box and line uses team_text.
 """
 from __future__ import annotations
@@ -89,12 +90,28 @@ def _with_initial(surname: str, initial: str, extra: int) -> str:
     return f"{stem} {initial}."
 
 
-def short_name(name: str, extra: int = 0) -> str:
-    """One player. `extra` is how many characters past the usual six."""
-    text = normalize(name)
+def _plain(name: str) -> str:
+    """Commas are not part of a plot label. "Mol, H." is "Mol H."."""
+    return normalize(str(name or "").replace(",", " "))
+
+
+def _split_initial(name: str) -> tuple[str, str]:
+    """(surname, initial) when a long label ends in one initial. Otherwise ("", "")."""
+    text = _plain(name)
     trailing = _TRAILING_INITIAL.match(text)
     if trailing and len(text) > 7:
-        return _with_initial(trailing.group("surname"), trailing.group("initial"), extra)
+        return trailing.group("surname"), trailing.group("initial")
+    return "", ""
+
+
+def short_name(name: str, extra: int = 0) -> str:
+    """One player. `extra` is how many characters past the usual six.
+
+    A trailing initial is not kept here. `label_map` adds it only when two
+    players would otherwise share this short label.
+    """
+    surname, _initial = _split_initial(name)
+    text = surname or _plain(name)
     if len(text) <= 7:
         return text
     stem = 6 + max(0, int(extra))
@@ -143,10 +160,18 @@ def label_map(records: list[tuple[str, str, str]]) -> dict[str, str]:
     sources = {key: display for key, display, _, _ in unique}
     spare = {key: _spare(display, first, last) for key, display, first, last in unique}
     extra = {key: 0 for key, _, _, _ in unique}
+    show_initial = {key: False for key, _, _, _ in unique}
     meta = {key: (display, first, last) for key, display, first, last in unique}
 
     def rendered() -> dict[str, str]:
-        return {key: short_name(sources[key], extra[key]) for key, _, _, _ in unique}
+        out = {}
+        for key, _, _, _ in unique:
+            surname, initial = _split_initial(sources[key])
+            if show_initial[key] and initial:
+                out[key] = _with_initial(surname, initial, extra[key])
+            else:
+                out[key] = short_name(sources[key], extra[key])
+        return out
 
     def identities(member_keys: list[str]) -> list[list[str]]:
         filled: dict[tuple[str, str, str], list[str]] = {}
@@ -178,8 +203,17 @@ def label_map(records: list[tuple[str, str, str]]) -> dict[str, str]:
                 continue
             for group in split:
                 for key in group:
-                    current = short_name(sources[key], extra[key])
-                    nxt = short_name(sources[key], extra[key] + 1)
+                    surname, initial = _split_initial(sources[key])
+                    if initial and not show_initial[key]:
+                        show_initial[key] = True
+                        grew = True
+                        continue
+                    if show_initial[key] and initial:
+                        current = _with_initial(surname, initial, extra[key])
+                        nxt = _with_initial(surname, initial, extra[key] + 1)
+                    else:
+                        current = short_name(sources[key], extra[key])
+                        nxt = short_name(sources[key], extra[key] + 1)
                     if nxt != current:
                         extra[key] += 1
                         grew = True

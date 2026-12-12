@@ -15,6 +15,11 @@ def test_a_short_name_stays_whole():
     assert names.short_name("Lee") == "Lee"
 
 
+def test_a_comma_in_a_short_name_becomes_a_space():
+    assert names.short_name("Mol, H.") == "Mol H."
+    assert names.short_team("Mol, H./Berntsen") == "Mol H./Bernts."
+
+
 def test_an_accented_name_counts_characters_not_bytes():
     assert names.short_name("Mäder") == "Mäder"
     assert len("Mäder") == 5
@@ -93,6 +98,18 @@ def test_a_hyphen_or_apostrophe_at_the_cut_is_dropped():
     # Marie-Sara Bercik is the given name of Bercik on team Svozilova/Bercik, tournament 9583.
     assert names.short_name("Marie-Sara") == "Marie."
     assert names.short_name("Abcde'fghij") == "Abcde."
+
+
+def test_an_initial_is_added_only_when_two_players_would_share_a_label():
+    # Pfretzschner, L. is the only Pfretzschner on the men's draw, so the L. is dropped.
+    assert names.team_text({"team_name": "Pfretzschner, L./Wickler"}) == "Pfretz./Wickler"
+    # Sagstetter, B. and Sagstetter, J. would both shorten to Sagste.
+    both = names.label_map([
+        ("Sagstetter, B.", "", ""),
+        ("Sagstetter, J.", "", ""),
+    ])
+    assert both[names._player_key("Sagstetter, B.", "", "")] == "Sagst. B."
+    assert both[names._player_key("Sagstetter, J.", "", "")] == "Sagst. J."
 
 
 def test_capogrosso_brothers_keep_the_initial():
