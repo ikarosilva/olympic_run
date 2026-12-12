@@ -153,13 +153,13 @@ def _latest_estimated(results: pd.DataFrame, team_key: str) -> bool:
 
 def _end_label(row: dict, mapping: dict[str, str] | None = None) -> str:
     needed = int(row["min_events"]) if row.get("min_events") else rules.MIN_RANKING_EVENTS
-    team = names.short_team(row["team_name"], mapping)
+    team = names.team_text(row, mapping)
     return (f"{team} ({row['noc']}) {int(row['points']):,} pts, "
             f"{int(row['n_events'])}/{needed} events")
 
 
 def _team_label(row: dict, mapping: dict[str, str] | None = None) -> str:
-    team = names.short_team(row["team_name"], mapping)
+    team = names.team_text(row, mapping)
     text = f"{team} {row['noc']}  {int(row['points'])} pts, {int(row['n_events'])} ev"
     if row["status"] == "qualifier":
         return f"{int(row['place'])}. {text}"
@@ -182,7 +182,7 @@ def _label_map(*groups) -> dict[str, str]:
             if isinstance(item, str):
                 found.extend(names.player_names(item))
             else:
-                found.extend(names.player_names(item.get("team_name", "")))
+                found.extend(names.players_of(item))
     return names.short_map(found)
 
 
@@ -191,7 +191,7 @@ def _roster_text(teams: list[dict], mapping: dict[str, str] | None = None) -> st
     blocks = []
     by_event: dict[str, list[str]] = {}
     for team in teams:
-        label = names.short_team(team["team_name"], mapping)
+        label = names.team_text(team, mapping)
         by_event.setdefault(team["event"], []).append(f"{label} ({team['noc']})")
     for event, labels in by_event.items():
         mid = (len(labels) + 1) // 2
@@ -403,7 +403,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
     named = [
-        f"{names.short_team(q.team_name, label_map)} ({q.noc})"
+        f"{names.team_text({'team_name': q.team_name}, label_map)} ({q.noc})"
         for q in quotas if q.gender == gender and q.awarded_on <= today
     ]
     named.append(f"{rules.HOST_NOC} host place")

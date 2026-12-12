@@ -296,13 +296,60 @@ def playing_now(today: date, tournaments: pd.DataFrame | None = None) -> list[di
                 "gender": event.gender,
                 "event": event.name,
                 "event_end": end,
+                "tournament_no": int(event.no),
                 "team_key": team_key(p1, p2),
                 "team_name": _pick(team, "name", "Name") or "",
                 "noc": (_pick(team, "federationCode", "FederationCode") or "").upper(),
                 "player1": min(int(p1), int(p2)),
                 "player2": max(int(p1), int(p2)),
+                "player1_first": _pick(team, "player1FirstName", "Player1FirstName") or "",
+                "player1_last": _pick(team, "player1LastName", "Player1LastName") or "",
+                "player2_first": _pick(team, "player2FirstName", "Player2FirstName") or "",
+                "player2_last": _pick(team, "player2LastName", "Player2LastName") or "",
             })
+    _fill_player_names(found)
     return found
+
+
+def _fill_player_names(teams: list[dict]) -> None:
+    """Copy Player1/2 first and last names onto teams that do not have them yet.
+
+    The results request does not ask for those fields, so a running draw is
+    read a second time. A failure leaves the names blank and the plot falls
+    back to the stored team name.
+    """
+    pending = [team for team in teams if not (team.get("player1_last") or team.get("player1_first"))]
+    if not pending:
+        return
+    by_event: dict[int, list[dict]] = {}
+    for team in pending:
+        number = team.get("tournament_no")
+        if number is None:
+            continue
+        by_event.setdefault(int(number), []).append(team)
+    for number, group in by_event.items():
+        try:
+            rows = vis.player_name_list(number)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("player names %s: %s", number, exc)
+            continue
+        by_key = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            p1 = _pick(row, "noPlayer1", "NoPlayer1")
+            p2 = _pick(row, "noPlayer2", "NoPlayer2")
+            if p1 is None or p2 is None:
+                continue
+            by_key[team_key(p1, p2)] = row
+        for team in group:
+            row = by_key.get(team["team_key"])
+            if not row:
+                continue
+            team["player1_first"] = _pick(row, "player1FirstName", "Player1FirstName") or ""
+            team["player1_last"] = _pick(row, "player1LastName", "Player1LastName") or ""
+            team["player2_first"] = _pick(row, "player2FirstName", "Player2FirstName") or ""
+            team["player2_last"] = _pick(row, "player2LastName", "Player2LastName") or ""
 
 
 def _points_for_tiebreak(grp: pd.DataFrame) -> list[int]:

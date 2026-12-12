@@ -59,6 +59,7 @@ def test_playing_now_is_the_main_draw_of_a_running_event(monkeypatch):
         ]
 
     monkeypatch.setattr(vis, "team_results", fake)
+    monkeypatch.setattr(vis, "player_name_list", lambda number: [])
     cal = pd.DataFrame([{
         "no": 9583, "name": "Beach Elite Itapema", "type": 51, "gender": "W",
         "start": date(2026, 12, 10), "end": date(2026, 12, 13), "status": vis.TOURNAMENT_RUNNING,

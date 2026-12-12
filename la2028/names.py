@@ -1,23 +1,39 @@
 """Short player names for plot labels.
 
-Data files keep the full name. A label uses the first six characters and a
-dot when the name is longer than seven characters. The count is Unicode
-code points, so an accent stays with its letter. If two different players on
-the same plot would get the same label, both grow by one character at a time
-until the labels differ.
+Data files keep the full name. A label is built from VIS Player1FirstName and
+Player1LastName (and the same pair for player 2), not from the team Name
+string. Whitespace is collapsed first. A label longer than seven characters
+keeps the first six and a dot. The count is Unicode code points, so an accent
+stays with its letter. If two different players on the same plot would get
+the same label, both grow by one character at a time until the labels differ.
 """
 from __future__ import annotations
 
 
+def normalize(name: str | None) -> str:
+    """Strip the ends and collapse every run of whitespace to one space."""
+    return " ".join(str(name or "").split())
+
+
+def player_label(first: str | None = None, last: str | None = None) -> str:
+    """One player, from VIS PlayerNFirstName and PlayerNLastName."""
+    return normalize(f"{first or ''} {last or ''}")
+
+
 def short_name(name: str, extra: int = 0) -> str:
     """One player. `extra` is how many characters past the usual six."""
-    text = "" if name is None else str(name).strip()
+    text = normalize(name)
     if len(text) <= 7:
         return text
     stem = 6 + max(0, int(extra))
     if stem >= len(text):
         return text
-    return text[:stem] + "."
+    # A cut that lands on the space between words would leave "Gerda .".
+    # Drop that space. The dot still marks the name as shortened.
+    cut = text[:stem].rstrip()
+    if not cut or cut == text:
+        return text
+    return cut + "."
 
 
 def short_map(names: list[str]) -> dict[str, str]:
@@ -25,7 +41,7 @@ def short_map(names: list[str]) -> dict[str, str]:
     unique: list[str] = []
     seen = set()
     for name in names:
-        text = "" if name is None else str(name).strip()
+        text = normalize(name)
         if not text or text in seen:
             continue
         seen.add(text)
@@ -51,19 +67,35 @@ def short_map(names: list[str]) -> dict[str, str]:
 
 
 def player_names(team_name: str) -> list[str]:
-    return [part.strip() for part in str(team_name or "").split("/") if part.strip()]
+    return [normalize(part) for part in str(team_name or "").split("/") if normalize(part)]
+
+
+def players_of(team: dict) -> list[str]:
+    """Player labels for one team.
+
+    VIS first and last name fields win. A team that only has the combined
+    Name falls back to that string, split on '/'.
+    """
+    fields = (
+        ("player1_first", "player1_last"),
+        ("player2_first", "player2_last"),
+    )
+    if any(team.get(key) for pair in fields for key in pair):
+        return [player_label(team.get(first), team.get(last)) for first, last in fields]
+    return player_names(team.get("team_name", ""))
+
+
+def _apply(text: str, mapping: dict[str, str] | None) -> str:
+    if mapping is not None and text in mapping:
+        return mapping[text]
+    return short_name(text)
 
 
 def short_team(team_name: str, mapping: dict[str, str] | None = None) -> str:
-    """Team label: each player shortened, joined with a slash."""
-    parts = str(team_name or "").split("/")
-    labels = []
-    for part in parts:
-        text = part.strip()
-        if not text:
-            continue
-        if mapping is not None and text in mapping:
-            labels.append(mapping[text])
-        else:
-            labels.append(short_name(text))
-    return "/".join(labels)
+    """Team label from a stored name. Each player is shortened, then joined."""
+    return "/".join(_apply(part, mapping) for part in player_names(team_name))
+
+
+def team_text(team: dict, mapping: dict[str, str] | None = None) -> str:
+    """Plot label for one team. Full names stay in the data files."""
+    return "/".join(_apply(part, mapping) for part in players_of(team) if part)

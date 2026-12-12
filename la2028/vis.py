@@ -193,6 +193,20 @@ def team_list_request(tournament_no: int) -> str:
             f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
 
 
+def player_name_request(tournament_no: int) -> str:
+    """One VIS name per player. Kept separate so the results cache is not refetched."""
+    return ('<Request Type="GetBeachTeamList" '
+            'Fields="No NoPlayer1 NoPlayer2 Player1FirstName Player1LastName '
+            'Player2FirstName Player2LastName">'
+            f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
+
+
+def player_name_list(tournament_no: int) -> list[dict]:
+    """Player1FirstName/LastName and Player2FirstName/LastName for one draw."""
+    payload = cached_json(player_name_request(tournament_no), permanent_if=None)
+    return _as_list(payload.get("data"))
+
+
 def match_list_request(tournament_no: int) -> str:
     return ('<Request Type="GetBeachMatchList" '
             'Fields="No NoInTournament NoTournament NoTeamA NoTeamB TeamAName TeamBName '
