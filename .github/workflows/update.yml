@@ -177,7 +177,7 @@ jobs:
         with:
           ref: data
           path: data
-          persist-credentials: true
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up Python 3.12

@@ -339,3 +339,14 @@ def test_the_workflow_lets_only_the_freeze_job_write():
             continue
         token = line.split("uses:", 1)[1].strip().split()[0]
         assert re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}", token)
+    checkouts = list(re.finditer(r"uses: actions/checkout@[0-9a-f]{40}", text))
+    assert checkouts
+    for match in checkouts:
+        body = []
+        for line in text[match.end():].splitlines()[1:]:
+            if line.strip().startswith("- name:"):
+                break
+            body.append(line)
+        block = "\n".join(body)
+        assert "persist-credentials: false" in block
+        assert "persist-credentials: true" not in block
