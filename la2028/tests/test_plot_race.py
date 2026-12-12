@@ -316,6 +316,8 @@ def test_tied_places_share_one_timeline_label():
     assert len(flat) == 1
     assert [_as_date(value) for value in flat[0].get_xdata()] == [plot_race.SERIES_START, today]
     assert round(fig.get_size_inches()[0] * plot_race.SAVE_DPI) == 2400
+    assert plot_race.MIN_FONT == plot_race.LABEL_FONT == 18
+    assert fig.axes[0].xaxis.get_ticklabels()[0].get_fontsize() == 18
 
 
 def _as_date(value):

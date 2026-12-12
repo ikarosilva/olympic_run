@@ -81,6 +81,7 @@ drop the header for those). Public but undocumented: cache responses and keep re
 ## Plot (one per gender)
 
 Race plot layout as of 12 Dec 2026 is the owner's reference; do not change formatting unless asked.
+On 12 Dec 2026 the owner asked for larger type so the page stays readable at about 1400 px. Table text, axis tick labels, event labels and tie-marker labels are 18 pt (they were 12 pt in the table and 7 pt on the axis). The figure stays 2400 px wide. The timeline uses the same 18 pt and the same 2400 px width, and is taller so those labels do not overlap.
 
 - Cumulative points over time for the top ~20 teams, from 1 Dec 2026 to the cut-off window.
   Until a result changes the total, the line is flat from 1 Dec through the as-of day.
@@ -89,7 +90,7 @@ Race plot layout as of 12 Dec 2026 is the owner's reference; do not change forma
   height. The ranking below is two or three columns, read from the left, each
   filled top to bottom. Columns are #, Team (NOC), and Status, with Status
   beside the team. The NOC is in the country colour. Every team is listed.
-  Width is 2400 px. The smallest type in the table is 12 pt.
+  Width is 2400 px. The table, axis ticks, event labels and tie markers are 18 pt.
 - Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ in the
   table, status "over NOC cap"); marker = already qualified by another route; faded = under
   8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.

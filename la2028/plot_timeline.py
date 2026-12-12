@@ -60,21 +60,27 @@ def write_calendar(ev: pd.DataFrame, today: date, path: Path | None = None) -> P
     return path
 
 
+# Same 18 pt and 2400 px as the race plot, so the page does not shrink the type.
+_FONT = 18
+_WIDTH = 2400 / 120
+
+
 def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
-    fig, ax = plt.subplots(figsize=(24, 9))
+    # Tall enough that 18 pt rotated labels each have their own lane.
+    fig, ax = plt.subplots(figsize=(_WIDTH, 14))
     x0, x1 = today - timedelta(days=10), rules.GAMES[1] + timedelta(days=10)
 
     # Rule-based windows from the LA28 qualification document
     ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1], color="gray", alpha=0.25)
     ax.text(rules.RANKING_CUTOFF_WINDOW[0], 0.97, "Olympic Ranking cut-off\n(29 Feb - 31 Mar 2028, TBC)\n14 places",
-            transform=ax.get_xaxis_transform(), fontsize=11, va="top")
+            transform=ax.get_xaxis_transform(), fontsize=_FONT, va="top")
     for i, (name, s, e) in enumerate(rules.Q_SERIES):
         ax.axvspan(s, e + timedelta(days=1), color="tab:purple", alpha=0.6)
-        ax.text(s, 0.30 + 0.22 * i, name, rotation=90, transform=ax.get_xaxis_transform(), fontsize=11,
+        ax.text(s, 0.16 + 0.26 * i, name, rotation=90, transform=ax.get_xaxis_transform(), fontsize=_FONT,
                 color="tab:purple", ha="right", va="bottom")
     ax.axvspan(rules.GAMES[0], rules.GAMES[1], color="red", alpha=0.3)
-    ax.text(rules.GAMES[0], 0.97, "LA28 Olympic Games\n14-30 Jul 2028", transform=ax.get_xaxis_transform(),
-            fontsize=13, color="darkred", va="top", ha="right", weight="bold")
+    ax.text(rules.GAMES[1], 0.02, "LA28 Olympic Games\n14-30 Jul 2028", transform=ax.get_xaxis_transform(),
+            fontsize=_FONT, color="darkred", va="bottom", ha="right", weight="bold")
     ax.axvline(rules.SPORT_ENTRIES_DEADLINE, color="darkred", linestyle=":", linewidth=1.5)
 
     # Tournaments from VIS
@@ -86,19 +92,19 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
         ax.axvline(r.end, color="tab:blue", linestyle="-" if live else ":", linewidth=3, alpha=0.8)
         ax.text(r.end + timedelta(days=3 if live else 0), 0.04 + 0.13 * (i % 3),
                 r.label + (" (this week)" if live else ""), rotation=90,
-                transform=ax.get_xaxis_transform(), fontsize=11, color="tab:blue",
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:blue",
                 ha="left" if live else "right", va="bottom",
                 weight="bold" if live else "normal")
     for r in ev[ev["category"] == "World Championships"].itertuples():
         ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:orange", alpha=0.6)
         ax.text(r.start, 0.97, f"World Championships\n{r.country}, {r.start:%d %b}-{r.end:%d %b %Y}\n1 place",
-                transform=ax.get_xaxis_transform(), fontsize=12, color="tab:orange", va="top", ha="right",
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:orange", va="top", ha="right",
                 weight="bold")
     for r in ev[ev["category"] == "Beach World Series"].itertuples():
         ax.axvspan(r.start, r.end + timedelta(days=1), color="tab:cyan", alpha=0.55)
         counted = "counts" if rules.COUNT_WORLD_SERIES else "not counted"
         ax.text(r.start, 0.62, f"World Series\n{r.label}\n{r.start:%d %b}–{r.end:%d %b %Y}\n({counted})",
-                transform=ax.get_xaxis_transform(), fontsize=11, color="tab:cyan", va="top", ha="left")
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="tab:cyan", va="top", ha="left")
     if show_challenge:
         for r in ev[ev["category"] == "Challenge"].itertuples():
             ax.plot([r.end, r.end], [0, 0.03], color="tab:green", linewidth=3,
@@ -110,10 +116,10 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
         ax.axvspan(last + timedelta(days=3), rules.RANKING_CUTOFF_WINDOW[0], facecolor="none",
                    hatch="//", edgecolor="lightgray", linewidth=0)
         ax.text(last + timedelta(days=10), 0.75, f"FIVB calendar not yet\npublished after {last:%d %b %Y}",
-                transform=ax.get_xaxis_transform(), fontsize=11, color="gray")
+                transform=ax.get_xaxis_transform(), fontsize=_FONT, color="gray")
 
     ax.axvline(today, color="k", linewidth=3)
-    ax.text(today, 1.01, f"Today {today:%d %b %Y}", transform=ax.get_xaxis_transform(), fontsize=12)
+    ax.text(today, 1.01, f"Today {today:%d %b %Y}", transform=ax.get_xaxis_transform(), fontsize=_FONT)
 
     ax.set_xlim(x0, x1)
     ax.set_yticks([])
@@ -129,9 +135,10 @@ def plot(ev: pd.DataFrame, today: date, show_challenge: bool) -> plt.Figure:
     handles += [plt.Rectangle((0, 0), 1, 1, color="gray", alpha=0.25, label="Ranking cut-off window"),
                 plt.Rectangle((0, 0), 1, 1, color="tab:purple", alpha=0.6, label="Olympic Q-Series (3 places)"),
                 plt.Line2D([], [], color="darkred", linestyle=":", label="Sport entries deadline (26 Jun 2028)")]
-    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.08), ncol=6, fontsize=11, frameon=False)
+    ax.tick_params(labelsize=_FONT)
+    ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.14), ncol=3, fontsize=_FONT, frameon=False)
     ax.set_title("Road to LA28: beach volleyball qualification timeline\n" + rules.as_of_label(today),
-                 fontsize=16, pad=18)
+                 fontsize=_FONT, pad=18)
     fig.tight_layout()
     return fig
 

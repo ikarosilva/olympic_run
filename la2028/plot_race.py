@@ -29,13 +29,13 @@ TOP_LINES = 10
 # The drawn series starts here. Points stay flat until a result changes them.
 SERIES_START = date(2026, 12, 1)
 # 2400 px wide at the 120 dpi used when the plots are saved.
+# The page shows this at about 1400 px, so 18 pt is about 16 px on screen.
 SAVE_DPI = 120
 FIGURE_WIDTH = 2400 / SAVE_DPI
-# 12 pt is half of the previous 24 pt table size.
-MIN_FONT = 12
-# Month names and rotated event labels sit on a dense axis, at half the previous 14 pt.
-# The table, title, subtitle and cut use MIN_FONT.
-LABEL_FONT = 7
+# Table, axis ticks, event labels and tie markers. Raised from 12 pt / 7 pt
+# on 12 Dec 2026 so they match and stay readable at the page width.
+MIN_FONT = 18
+LABEL_FONT = 18
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -829,7 +829,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ax.set_yticks([])
 
     ax.set_xlim(x0, x1)
-    ax.set_ylabel(f"Ranking points (best {best_n})")
+    ax.set_ylabel(f"Ranking points (best {best_n})", fontsize=LABEL_FONT)
     ax.tick_params(labelsize=LABEL_FONT)
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))

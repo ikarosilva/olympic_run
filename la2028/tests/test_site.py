@@ -18,9 +18,10 @@ def test_site_is_the_page_and_the_three_plots(tmp_path: Path) -> None:
     html = (dest / "index.html").read_text(encoding="utf-8")
     assert "<title>LA28 Beach Volleyball Olympic Ranking Race</title>" in html
     assert "as of 12 Dec 2026 (UTC)" in html
-    assert 'src="race_women.png"' in html
-    assert 'src="race_men.png"' in html
-    assert 'src="timeline.png"' in html
+    assert 'href="race_women.png"' in html and 'src="race_women.png"' in html
+    assert 'href="race_men.png"' in html and 'src="race_men.png"' in html
+    assert 'href="timeline.png"' in html and 'src="timeline.png"' in html
+    assert "max-width: 1400px" in html
     assert 'Points marked "est." are unofficial estimates.' in html
     assert "not an official FIVB or IOC ranking" in html
     assert "https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/VBV-LA28-Qualification-System.pdf" in html
