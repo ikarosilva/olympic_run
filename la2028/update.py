@@ -8,10 +8,12 @@ only after the cache TTL (5 minutes). One run rebuilds the timeline, both race
 plots, and appends today's projection if that date is not already stored.
 A finished event is frozen under data/archive and is not rewritten. A running
 event is written under output/live/. The SQLite file is rebuilt each run.
+The public page is written to output/site/ from site/index.html.
 """
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from datetime import date
 from pathlib import Path
@@ -118,6 +120,8 @@ def run(today: date, *, reassign_colors: bool = False) -> None:
     print(f"estimates: {len(live_rows)} rows -> {estimates_path.name}")
     _print_estimates(live_rows)
     _refresh_match_data(events, today)
+    site = build_site(today)
+    print(f"site -> {site}")
     if not on_court:
         print("playing now: none")
         return
@@ -161,6 +165,38 @@ def _refresh_match_data(events, today: date) -> None:
     for problem in archive.verify():
         print(f"warning: frozen archive mismatch: {problem}")
     print(f"sqlite -> {archive.build_sqlite().name}")
+
+
+SITE_PLOTS = ("race_women.png", "race_men.png", "timeline.png")
+_DATE_TOKEN = "__AS_OF__"
+
+
+def build_site(today: date, *, source: Path | None = None, dest: Path | None = None) -> Path:
+    """Write output/site/ from site/index.html plus the three race plots.
+
+    The date token is filled in UTC. No weather figure is copied, so the
+    Open-Meteo attribution is left off the page.
+    """
+    root = Path(__file__).resolve().parent
+    source = source or (root / "output")
+    dest = dest or (source / "site")
+    template = (root / "site" / "index.html").read_text(encoding="utf-8")
+    if _DATE_TOKEN not in template:
+        raise RuntimeError("site template is missing the date token")
+    page = template.replace(_DATE_TOKEN, f"{rules.as_of_label(today)} (UTC)")
+    dest.mkdir(parents=True, exist_ok=True)
+    for child in dest.iterdir():
+        if child.is_file():
+            child.unlink()
+        else:
+            shutil.rmtree(child)
+    for name in SITE_PLOTS:
+        src = source / name
+        if not src.is_file():
+            raise FileNotFoundError(src)
+        shutil.copyfile(src, dest / name)
+    (dest / "index.html").write_text(page, encoding="utf-8")
+    return dest
 
 
 def main() -> None:

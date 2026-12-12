@@ -209,17 +209,21 @@ An event is finished when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (
 
 The calendar is one generated file, `la2028/output/calendar.csv`. Dated calendar copies are not committed.
 
-## Deployment (Pages not started; build-only workflow is in place)
+## Deployment (workflow ready; Pages not turned on)
 
-Decision: publish the plots on GitHub Pages, updated automatically by a scheduled
-GitHub Actions workflow. Making anything public is decided later; until then
-nothing is published. GitHub Pages is not enabled. The repo stays private.
+Decision: publish the plots on GitHub Pages from the daily workflow. The site
+URL is https://ikarosilva.github.io/olympic_run/ once the owner makes the repo
+public and sets the Pages source to "GitHub Actions". This checkout does not
+change repo settings or visibility. On the free plan, Pages needs the repo to
+be public. GitHub Pages is not enabled yet.
 
 ### Build-only workflow
 
 `.github/workflows/update.yml` rebuilds the LA28 outputs and uploads them as a
-downloadable artifact. It does not publish, does not push commits, and does not
-need a secret.
+downloadable artifact. It does not push commits and does not need a secret.
+The `update` job does not publish. A separate `deploy` job, which needs
+`update` and runs only on `main`, publishes `la2028/output/site/` (the page and
+the three PNGs). The CSVs, the SQLite file, and the archive are not published.
 
 - Schedule: 06:17 UTC every day (`17 6 * * *`). Off-peak, and not at minute 0.
   Scheduled runs use the default branch, which is `main`.
@@ -257,7 +261,9 @@ need a secret.
   at the end of each run. One run per day. No retry loop. A missing event stays
   missing. A failure of the whole calendar request, the audit, or the tests
   fails the run.
-- Permissions on the workflow: `contents: read` only.
+- Permissions: `contents: read` on the workflow. `pages: write` and
+  `id-token: write` are set only on the `deploy` job, which uses the
+  `github-pages` environment.
 
 What to look for in the first manual run: the audit and pytest steps are green,
 `python la2028/update.py` exits 0, and the run's Artifacts section has
@@ -289,23 +295,23 @@ Facts to keep in mind:
 Steps:
 - [ ] Finish the open ranking work first (overlap-aware on-track count, auto-mode
       switch) and wait for the first counting results (Itapema, 13 Dec 2026).
-- [ ] `la2028/build_site.py`: build `site/` from scratch each run (gitignored), copying
-      files by an explicit allowlist only (race plots, timeline, projections.csv,
-      index.html). Plain HTML + inline CSS, no JavaScript, no external fonts or trackers.
-      Page says "unofficial", "Source: FIVB VIS", shows last-updated time (UTC),
-      mode per gender, plots, top-20 table per gender, short "How this works",
-      link to the official IOC qualification PDF.
-- [ ] Preview the page locally.
-- [ ] `.github/workflows/publish.yml`: daily schedule + manual "run now" trigger;
-      runs `update.py` and `build_site.py`, caches VIS responses between runs,
-      deploys `site/` to Pages. Keep the schedule disabled until going public.
-      The job installs only `requirements.txt` with `pip install --require-hashes`.
-      It does not install the notebook or dev lock files.
+- [x] `update.py` writes `la2028/output/site/` from `la2028/site/index.html`
+      (gitignored with the rest of `output/`). The page is `index.html`,
+      `race_women.png`, `race_men.png`, and `timeline.png`. Plain HTML and inline
+      CSS, no JavaScript, no external fonts, scripts, or trackers. It shows the
+      UTC date, says points marked "est." are unofficial estimates and that this
+      is not an official FIVB/IOC ranking, and links the IOC qualification PDF.
+      No weather figure is on the page, so the Open-Meteo line is omitted.
+- [x] Preview the page locally: `la2028/output/site/` after `python la2028/update.py`.
+- [x] The `deploy` job in `.github/workflows/update.yml` publishes that directory
+      on `main` with GitHub-owned actions pinned to commit SHAs. Triggers stay
+      schedule and `workflow_dispatch` only. The existing artifact of the full
+      output directory is unchanged.
 - [ ] Decide: make the repo public (free) or keep it private on a paid plan.
 - [ ] If public: publish from a fresh single commit with no history (removes the
       Gmail author address and the old IOC PDF commit), with the git email set to
       the GitHub noreply address.
-- [ ] Turn on Pages (source: GitHub Actions), enable the schedule, check the first run.
+- [ ] Turn on Pages (source: GitHub Actions) and check the first run.
 - [ ] Optional: send the audience the link (Cursor's existing email setup can
       announce updates).
 
