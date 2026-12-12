@@ -181,10 +181,19 @@ def _label_map(*groups) -> dict[str, str]:
     for group in groups:
         for item in group or []:
             if isinstance(item, str):
-                found.extend(names.player_names(item))
+                found.extend((part, "", "") for part in names.player_names(item))
             else:
-                found.extend(names.players_of(item))
-    return names.short_map(found)
+                found.extend(names.records_of(item))
+    return names.label_map(found)
+
+
+def _team_dict(team_name: str, known: list[dict]) -> dict:
+    """The playing-team row when this is the same team, so both boxes share one label."""
+    parts = names.player_names(team_name)
+    for team in known:
+        if names.player_names(team.get("team_name", "")) == parts:
+            return team
+    return {"team_name": team_name}
 
 
 def _ordinal(place: int) -> str:
@@ -380,7 +389,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     dates = [d for d in ranking.window_dates(results, gender) if d <= today]
     on_court = [team for team in (playing or []) if team.get("gender") == gender]
     quota_rows = [
-        {"team_name": quota.team_name}
+        _team_dict(quota.team_name, on_court)
         for quota in quotas
         if quota.gender == gender and quota.awarded_on <= today
     ]
@@ -482,7 +491,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     if show or fresh:
         ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.02), fontsize=8, frameon=False)
     qualified = [
-        (f"{names.team_text({'team_name': quota.team_name}, label_map)} ({quota.noc})",
+        (f"{names.team_text(_team_dict(quota.team_name, on_court), label_map)} ({quota.noc})",
          colors.hex_for(quota.noc, palette))
         for quota in quotas if quota.gender == gender and quota.awarded_on <= today
     ]

@@ -78,6 +78,13 @@ drop the header for those). Public but undocumented: cache responses and keep re
 - Line style: solid = projected top 14; dashed = over NOC cap; marker = already qualified by another
   route; faded = under 8 events in strict mode, or unable to reach 8 before the cut-off in
   provisional mode. The provisional cut line is dashed.
+- Plot labels use the VIS team Name, split on "/". Each part is one player, in order, with
+  whitespace collapsed. Player first and last names are used only to replace a part that is
+  empty or garbled, and to grow a label when two different players would otherwise match.
+  Garbled means initials stand in for the name ("Yan  X./X. Y. Xia"). A normal "Surname I."
+  is kept. Longer than seven characters: the first six and a dot. A cut that ends on a
+  space, hyphen or apostrophe drops that character first ("Marie-Sara" is "Marie.").
+  Every box and line on a plot uses the same label.
 - Colour: one per country, from `la2028/data/flag_colors.csv` (`precision` is
   `official` or `approximation`), stored in `la2028/data/country_colors.csv`.
   Distance is CIE76. The choice maximises the smallest distance, then minimises

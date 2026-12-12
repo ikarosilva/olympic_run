@@ -34,16 +34,21 @@ def test_a_team_label_joins_the_short_names():
     assert names.short_team("Pfretzschner/Mäder", mapping) == "Pfretz./Mäder"
 
 
-def test_itapema_names_come_from_the_player_fields():
+def test_itapema_labels_use_the_team_name():
     """Values read from the cached GetBeachTeamList for tournament 9583.
 
-    The team Name string is what the roster was splitting. The label uses
-    Player1FirstName/Player1LastName and Player2FirstName/Player2LastName.
+    The team Name is the label. First and last names repair a garbled part
+    and are not used when the team name is already the name FIVB displays.
     """
-    dumbauskaite = {
-        "team_name": "Dumbauskaite/Grudzinskaite G.",
-        "player1_first": "Ieva", "player1_last": "Dumbauskaite",
-        "player2_first": "Gerda", "player2_last": "Grudzinskaite",
+    muller = {
+        "team_name": "Müller/Tillmann",
+        "player1_first": "Svenja", "player1_last": "Müller",
+        "player2_first": "Cinja", "player2_last": "Tillmann",
+    }
+    thamela = {
+        "team_name": "Thamela/Victoria",
+        "player1_first": "Thamela", "player1_last": "Coradello Galil",
+        "player2_first": "Victoria", "player2_last": "Lopes Pereira Tosta",
     }
     yan = {
         "team_name": "Yan  X./X. Y. Xia",
@@ -65,13 +70,35 @@ def test_itapema_names_come_from_the_player_fields():
         "player1_first": "Taiana", "player1_last": "Lima",
         "player2_first": "Talita Da Rocha", "player2_last": "Antunes",
     }
-    assert names.team_text(dumbauskaite) == "Ieva D./Gerda."
-    assert names.team_text(yan) == "Xu Yan/Xinyi."
-    assert names.team_text(carol) == "Caroli./Rebecc."
-    assert names.team_text(ana) == "Ana Pa./Eduard."
-    assert names.team_text(taiana) == "Taiana./Talita."
-    # The accented form and the continental-champion token, shortened on their own.
+    label = names.team_text(muller)
+    assert label == "Müller/Tillma."
+    assert "Svenja" not in label and "Cinja" not in label
+    # Same team name with no player fields: the roster and the qualified box match.
+    assert names.team_text({"team_name": "Müller/Tillmann"}) == label
+    # Nicknames stay. Victoria is eight characters, so the usual cut applies.
+    assert names.players_of(thamela) == ["Thamela", "Victoria"]
+    assert names.team_text(thamela) == "Thamela/Victor."
+    assert "Coradello" not in names.team_text(thamela)
+    assert names.team_text(yan) == "Yan/Xia"
+    assert names.team_text(carol) == "Carol/Rebecca"
+    assert names.team_text(ana) == "Ana Pa./Duda"
+    assert names.team_text(taiana) == "Taiana./Talita"
     assert names.short_name("Ana Patrícia") == "Ana Pa."
     assert names.short_name("Taiana Lima") == "Taiana."
     assert names.short_name("Esther M") == "Esther."
     assert names.short_name("Yan  X.") == "Yan X."
+
+
+def test_a_hyphen_or_apostrophe_at_the_cut_is_dropped():
+    # Marie-Sara Bercik is the given name of Bercik on team Svozilova/Bercik, tournament 9583.
+    assert names.short_name("Marie-Sara") == "Marie."
+    assert names.short_name("Abcde'fghij") == "Abcde."
+
+
+def test_a_shared_surname_grows_from_the_first_name():
+    left = {
+        "team_name": "A. Silva/B. Silva",
+        "player1_first": "Ana", "player1_last": "Silva",
+        "player2_first": "Maria", "player2_last": "Silva",
+    }
+    assert names.team_text(left) == "Silva A./Silva M."

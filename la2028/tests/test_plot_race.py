@@ -145,6 +145,46 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
     assert team.get_alpha() < 0.5
 
 
+def test_roster_and_qualified_box_use_the_same_label():
+    """Müller/Tillmann and the garbled Yan/Xia pair, from the 9583 cache."""
+    today = date(2026, 12, 11)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    muller = {
+        "gender": "W", "event": "Beach Elite Itapema", "team_key": "1-2",
+        "team_name": "Müller/Tillmann", "noc": "GER",
+        "player1_first": "Svenja", "player1_last": "Müller",
+        "player2_first": "Cinja", "player2_last": "Tillmann",
+    }
+    yan = {
+        "gender": "W", "event": "Beach Elite Itapema", "team_key": "3-4",
+        "team_name": "Yan  X./X. Y. Xia", "noc": "CHN",
+        "player1_first": "Xu", "player1_last": "Yan",
+        "player2_first": "Xinyi", "player2_last": "Xia",
+    }
+    playing = [muller, yan]
+    ranges = [
+        {"gender": "W", "team_key": "1-2", "floor_place": 9, "ceiling_place": 1},
+        {"gender": "W", "team_key": "3-4", "floor_place": 17, "ceiling_place": 17},
+    ]
+    quotas = [
+        ranking.Quota("W", frozenset({1, 2}), "GER", "continental", date(2026, 8, 16),
+                      "Müller/Tillmann", "Euro"),
+        ranking.Quota("W", frozenset({3, 4}), "CHN", "continental", date(2026, 8, 16),
+                      "Yan  X./X. Y. Xia", "Test"),
+    ]
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=_events(), quotas=quotas, today=today, best_n=12, show_challenge=True,
+        playing=playing, live_ranges=ranges,
+    )
+    labels = [artist.get_text() for artist in fig.texts]
+    assert labels.count("Müller/Tillma. (GER)") == 2
+    assert labels.count("Yan/Xia (CHN) 17th") == 1
+    assert labels.count("Yan/Xia (CHN)") == 1
+    assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
+
+
 def test_roster_splits_out_teams_and_colours_them_without_overlap():
     today = date(2026, 12, 11)
     table = ranking.standings(ranking.empty_results(), today)
