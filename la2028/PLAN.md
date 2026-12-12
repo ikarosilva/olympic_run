@@ -226,9 +226,13 @@ The `update` job does not publish. A separate `deploy` job, which needs
 `update` and runs only on `main`, publishes `la2028/output/site/` (the page and
 the three PNGs). The CSVs, the SQLite file, and the archive are not published.
 
+- Triggers: a push to `main` (markdown-only pushes are ignored), the daily
+  schedule, and a manual run. Pull requests do not run this workflow.
+  Pull requests are disabled in the repo settings.
 - Schedule: 06:17 UTC every day (`17 6 * * *`). Off-peak, and not at minute 0.
   Scheduled runs use the default branch, which is `main`.
 - Manual run: Actions tab -> "LA28 update" -> Run workflow. Pick branch `main`.
+  A newer push cancels a run that is still going.
 - What a run does: check out that branch, install `requirements.txt` then
   `requirements-dev.txt` with `pip install --require-hashes`, run `pip-audit`
   on `requirements.txt`, run `pytest la2028/tests`, run `python la2028/update.py`,
@@ -305,9 +309,10 @@ Steps:
       No weather figure is on the page, so the Open-Meteo line is omitted.
 - [x] Preview the page locally: `la2028/output/site/` after `python la2028/update.py`.
 - [x] The `deploy` job in `.github/workflows/update.yml` publishes that directory
-      on `main` with GitHub-owned actions pinned to commit SHAs. Triggers stay
-      schedule and `workflow_dispatch` only. The existing artifact of the full
-      output directory is unchanged.
+      on `main` with GitHub-owned actions pinned to commit SHAs. Triggers are a
+      push to `main` (ignoring markdown), the daily schedule, and
+      `workflow_dispatch`. There is no pull request trigger. The existing
+      artifact of the full output directory is unchanged.
 - [ ] Decide: make the repo public (free) or keep it private on a paid plan.
 - [ ] If public: publish from a fresh single commit with no history (removes the
       Gmail author address and the old IOC PDF commit), with the git email set to
