@@ -7,6 +7,28 @@ Rules source: https://stillmed.olympics.com/media/Documents/Olympic-Games/LA28/V
 Not stored in the repo (IOC copyright); keep a local copy in `.cache/docs/VBV-LA28-Qualification-System.pdf`, which is gitignored.
 Rule constants already coded in `la2028/rules.py`.
 
+## TODO (updated 12 Dec 2026)
+
+Open, in order:
+- [ ] Itapema (9582 men, 9583 women): after both draws are final (status 7 or 8, every team
+      with `EarnedPointsTeam`), run the points check. If every place matches, mark
+      `beach_elite_2026_v1` verified in a separate commit; if not, report the differences.
+- [ ] Freeze Itapema into `la2028/data/archive/` once both draws are final.
+- [ ] Phone readability: show the team table on the page as HTML text (from the same data)
+      instead of only inside the PNG, so it reflows on small screens. Keep the locked plot layout.
+- [ ] Projected cut line: confirm it appears once counted results allow a cut.
+- [ ] Optional: send the site link to the audience.
+
+Owner, outside the repo:
+- [ ] Delete the local backup mirrors that still hold the pre-rewrite history once the new
+      history has been live for a while. Never push from them.
+
+Watched automatically (no action unless flagged):
+- FIVB LA28 Olympic Ranking: `check_official.py` reports "not published yet" until VIS
+  returns a list, and flags a change on the fivb.com Olympic ranking pages.
+- Public repos: GitHub disables scheduled workflows after 60 days without repo activity.
+  Pushes and the push trigger keep it active; if the site stops updating, check Actions.
+
 ## Status (11 Dec 2026)
 
 - Done: timeline plot (`la2028/plot_timeline.py`), VIS client (`la2028/vis.py`), rules constants.
@@ -210,13 +232,12 @@ An event is finished when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (
 
 The calendar is one generated file, `la2028/output/calendar.csv`. Dated calendar copies are not committed.
 
-## Deployment (workflow ready; Pages not turned on)
+## Deployment (live since 12 Dec 2026)
 
-Decision: publish the plots on GitHub Pages from the daily workflow. The site
-URL is https://ikarosilva.github.io/olympic_run/ once the owner makes the repo
-public and sets the Pages source to "GitHub Actions". This checkout does not
-change repo settings or visibility. On the free plan, Pages needs the repo to
-be public. GitHub Pages is not enabled yet.
+The plots are published on GitHub Pages: https://ikarosilva.github.io/olympic_run/
+The repo is public (free plan; Pages needs that). Pages source is "GitHub Actions".
+Pull requests and issues are turned off in the repo settings. This checkout does not
+change repo settings or visibility.
 
 ### Build-only workflow
 
@@ -299,8 +320,7 @@ Facts to keep in mind:
   generated images are not committed every day.
 
 Steps:
-- [ ] Finish the open ranking work first (overlap-aware on-track count, auto-mode
-      switch) and wait for the first counting results (Itapema, 13 Dec 2026).
+- [x] Open ranking work (overlap-aware on-track count, auto-mode switch).
 - [x] `update.py` writes `la2028/output/site/` from `la2028/site/index.html`
       (gitignored with the rest of `output/`). The page is `index.html`,
       `race_women.png`, `race_men.png`, and `timeline.png`. Plain HTML and inline
@@ -314,13 +334,10 @@ Steps:
       push to `main` (ignoring markdown), the daily schedule, and
       `workflow_dispatch`. There is no pull request trigger. The existing
       artifact of the full output directory is unchanged.
-- [ ] Decide: make the repo public (free) or keep it private on a paid plan.
-- [ ] If public: publish from a fresh single commit with no history (removes the
-      Gmail author address and the old IOC PDF commit), with the git email set to
-      the GitHub noreply address.
-- [ ] Turn on Pages (source: GitHub Actions) and check the first run.
-- [ ] Optional: send the audience the link (Cursor's existing email setup can
-      announce updates).
+- [x] Repo made public (12 Dec 2026). Instead of a fresh single commit, the IOC PDF
+      was removed from all history with git-filter-repo; the owner kept the author email.
+- [x] Pages on (source: GitHub Actions); first deploy succeeded on 12 Dec 2026.
+- Sending the link to the audience is in the TODO list at the top.
 
 ## References
 
@@ -362,7 +379,7 @@ Three lock files, each generated with `pip-compile --generate-hashes` from the m
 
 Update routine: monthly, or when an alert arrives, run `pip-compile --upgrade --generate-hashes` on each `.in` file, then `pip-audit` on all three lock files with the default PyPI service and with `-s osv`. Tests must pass before the new locks are committed. thermofeel stays at 2.3.0 until that pin in `requirements.in` is changed on purpose.
 
-- [ ] Owner: turn on GitHub Dependabot alerts in the repo settings. Not done from the checkout.
+No Dependabot or other dependency bots (owner decision). Updates follow the routine above.
 
 ## Housekeeping rules
 
