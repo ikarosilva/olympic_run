@@ -26,15 +26,16 @@ import rules
 
 HERE = Path(__file__).parent
 TOP_LINES = 10
-# 1600 px wide at the 120 dpi used when the plots are saved.
+# The drawn series starts here. Points stay flat until a result changes them.
+SERIES_START = date(2026, 12, 1)
+# 2400 px wide at the 120 dpi used when the plots are saved.
 SAVE_DPI = 120
-FIGURE_WIDTH = 1600 / SAVE_DPI
-# 24 pt is 40 px on that image, about 10 px when the whole figure is shown at
-# 400 px wide. Each team uses two lines so the six fields still fit.
-MIN_FONT = 24
-# Month names and rotated event labels sit on a dense axis. 14 pt is the size
-# that stays inside its own slot there. The table, title, subtitle and cut use MIN_FONT.
-LABEL_FONT = 14
+FIGURE_WIDTH = 2400 / SAVE_DPI
+# 12 pt is half of the previous 24 pt table size.
+MIN_FONT = 12
+# Month names and rotated event labels sit on a dense axis, at half the previous 14 pt.
+# The table, title, subtitle and cut use MIN_FONT.
+LABEL_FONT = 7
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -393,7 +394,7 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
                 row["tournament_no"] = int(number)
         players = frozenset(int(n) for n in (team.get("player1"), team.get("player2")) if n is not None)
         if not row["status"]:
-            row["status"] = "already qualified" if players and players in qualified_ids else "still in"
+            row["status"] = "qualified" if players and players in qualified_ids else "still in"
     qualified_names = []
     for quota in quotas:
         if quota.gender != gender or quota.awarded_on > today:
@@ -413,10 +414,10 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
                     break
         if existing is None:
             row = _blank_row(team, mapping)
-            row["status"] = "already qualified"
+            row["status"] = "qualified"
             by_key[row["key"]] = row
         elif not existing["status"]:
-            existing["status"] = "already qualified"
+            existing["status"] = "qualified"
     for item in live_ranges or []:
         if item.get("gender") not in (None, gender):
             continue
@@ -503,9 +504,11 @@ def _cut_caption(projection: ranking.Projection, *, estimated: bool) -> str:
     return "projected cut" + tail + note
 
 
-def _table_blocks(n_items: int) -> int:
-    """Two blocks. A third only when two would be a very long scroll."""
-    return 3 if n_items > 72 else 2
+def _text_right(ax, artist) -> float:
+    """Data-x just past this text, so the NOC can sit against the team name."""
+    ax.figure.canvas.draw()
+    edge = artist.get_window_extent().x1
+    return ax.transData.inverted().transform((edge, 0))[0]
 
 
 def _with_cut_row(rows: list[dict], projection: ranking.Projection) -> list[dict]:
@@ -542,57 +545,69 @@ def _wrap_line(text: str, limit: int) -> list[str]:
     return lines
 
 
+def _table_blocks(n_items: int) -> int:
+    """Side-by-side columns of the ranking, so the timeline can stay tall."""
+    if n_items > 30:
+        return 3
+    if n_items > 12:
+        return 2
+    return 1
+
+
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
                 projection: ranking.Projection) -> None:
-    """Every team, in two or three equal blocks, left block first."""
+    """Every team, in columns read left to right: #, Team (NOC), Status."""
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
     shown = _with_cut_row(rows, projection)
     blocks = _table_blocks(len(shown))
     per = max(1, (len(shown) + blocks - 1) // blocks)
-    # Header, two lines per team, then the lines under the table.
-    qualified_lines = _wrap_line("Already qualified: " + ", ".join(qualified), 52) if qualified else []
-    legend_lines = _wrap_line(
-        "✗ = over NOC cap (max 2 teams per country; USA host place counts as one)", 46,
-    )
+    qualified_lines = _wrap_line("Qualified: " + ", ".join(qualified), 90) if qualified else []
+    legend_lines = [
+        "✗ = over NOC cap (max 2 teams per country; USA host place counts as one)",
+    ]
     footer = 1 + max(1, len(qualified_lines)) + len(legend_lines)
-    slots = per * 2 + 2 + footer
+    slots = per + 1 + footer
     step = 0.97 / slots
-    gutter = 0.04
+    gutter = 0.03
     width = (1.0 - gutter * (blocks - 1)) / blocks
     columns = [shown[i * per:(i + 1) * per] for i in range(blocks)]
     for block, group in enumerate(columns):
-        origin = block * width
+        origin = block * (width + gutter)
         y = 0.99
-        ax.text(origin, y, "#  Team", fontsize=MIN_FONT, fontweight="bold", color="0.25", va="top")
-        ax.text(origin + 0.72 * width, y, "NOC", fontsize=MIN_FONT, fontweight="bold",
-                color="0.25", va="top")
-        y -= step
-        ax.text(origin + 0.12 * width, y, "Pts", fontsize=MIN_FONT, fontweight="bold", color="0.25", va="top")
-        ax.text(origin + 0.42 * width, y, "Ev", fontsize=MIN_FONT, fontweight="bold", color="0.25", va="top")
-        ax.text(origin + 0.54 * width, y, "Status", fontsize=MIN_FONT, fontweight="bold",
+        placed = []
+        name_right = origin
+        ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
                 color="0.25", va="top")
         y -= step
         for row in group:
             if row.get("cut"):
                 ax.text(origin, y, "— projected cut —", fontsize=MIN_FONT, color="0.25", va="top")
-                y -= step * 2
+                y -= step
                 continue
             capped = _over_cap(row)
             ink = "0.45" if capped else "0.1"
-            ax.text(origin, y, _rank_label(row), fontsize=MIN_FONT, color=ink, va="top")
-            ax.text(origin + 0.14 * width, y, row["name"], fontsize=MIN_FONT, color=ink, va="top")
+            rank = ax.text(origin, y, _rank_label(row), fontsize=MIN_FONT, color=ink, va="top")
+            name = ax.text(_text_right(ax, rank) + 0.008, y, row["name"], fontsize=MIN_FONT,
+                           color=ink, va="top")
             noc_colour = "0.45" if capped else colors.hex_for(row["noc"], palette)
-            ax.text(origin + 0.72 * width, y, row["noc"], fontsize=MIN_FONT, color=noc_colour, va="top")
+            noc = ax.text(_text_right(ax, name) + 0.004, y, f"({row['noc']})", fontsize=MIN_FONT,
+                          color=noc_colour, va="top")
+            name_right = max(name_right, _text_right(ax, noc))
+            placed.append((y, _status_text(row), ink))
             y -= step
-            ax.text(origin + 0.12 * width, y,
-                    _points_text(row["points"], row["estimated"], minimum=row["minimum"]),
-                    fontsize=MIN_FONT, color=ink, va="top")
-            ax.text(origin + 0.42 * width, y, str(row["events"]), fontsize=MIN_FONT, color=ink, va="top")
-            ax.text(origin + 0.54 * width, y, _status_text(row), fontsize=MIN_FONT, color=ink, va="top")
-            y -= step
-    y = 0.99 - step * (2 + per * 2)
+        status_x = name_right + 0.012
+        if status_x + 0.09 > origin + width:
+            status_x = origin + width
+            status_ha = "right"
+        else:
+            status_ha = "left"
+        ax.text(status_x, 0.99, "Status", fontsize=MIN_FONT, fontweight="bold", color="0.25",
+                va="top", ha=status_ha)
+        for row_y, status, ink in placed:
+            ax.text(status_x, row_y, status, fontsize=MIN_FONT, color=ink, va="top", ha=status_ha)
+    y = 0.99 - step * (1 + per)
     for line in qualified_lines:
         ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.2", va="top", clip_on=False)
         y -= step
@@ -600,7 +615,7 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
             color=colors.hex_for(rules.HOST_NOC, palette), va="top")
     y -= step
     for line in legend_lines:
-        ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.35", va="top")
+        ax.text(0.0, y, line, fontsize=MIN_FONT, color="0.35", va="top", clip_on=False)
         y -= step
 
 
@@ -617,16 +632,36 @@ def _event_end(events: pd.DataFrame, gender: str, tournament_no) -> date | None:
     return None
 
 
-def _cumulative(results: pd.DataFrame, team_key: str, dates: list[date], best_n: int):
+def _hold_to_today(points, today: date) -> tuple[list[date], list]:
+    """One flat segment from 1 Dec through the as-of day."""
+    if today < SERIES_START:
+        return [], []
+    return [SERIES_START, today], [points, points]
+
+
+def _cumulative(results: pd.DataFrame, team_key: str, dates: list[date], best_n: int, today: date):
     xs, ys = [], []
     started = False
     for day in dates:
+        if day < SERIES_START:
+            continue
         y = ranking.points_through(results, team_key, day, best_n)
         if y == 0 and not started:
             continue
         started = True
         xs.append(day)
         ys.append(y)
+    if today < SERIES_START:
+        return xs, ys
+    opening = ranking.points_through(results, team_key, SERIES_START, best_n)
+    if not xs:
+        xs, ys = [SERIES_START], [opening]
+    elif xs[0] > SERIES_START:
+        xs.insert(0, SERIES_START)
+        ys.insert(0, opening)
+    if xs[-1] < today:
+        xs.append(today)
+        ys.append(ys[-1])
     return xs, ys
 
 
@@ -665,16 +700,16 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     blocks = _table_blocks(max(shown_count, 1))
     per = max(1, (shown_count + blocks - 1) // blocks)
     row_in = MIN_FONT * 1.35 / 72
-    # Two lines per team, a two-line header, and the footer under the table.
-    table_h = row_in * (per * 2 + 8)
-    timeline_h = 7.2
-    fig = plt.figure(figsize=(FIGURE_WIDTH, timeline_h + table_h + 1.1))
-    grid = fig.add_gridspec(2, 1, height_ratios=[timeline_h, table_h], hspace=0.16)
+    # Columns of the ranking, a header, and the footer under the table.
+    table_h = row_in * (per + 7)
+    timeline_h = 12.0
+    fig = plt.figure(figsize=(FIGURE_WIDTH, timeline_h + table_h + 0.6))
+    grid = fig.add_gridspec(2, 1, height_ratios=[timeline_h, table_h], hspace=0.09)
     ax = fig.add_subplot(grid[0])
     side = fig.add_subplot(grid[1])
     ax.set_axisbelow(True)
     ax.grid(True, color="0.9")
-    x0 = rules.RANKING_POINTS_START - timedelta(days=4)
+    x0 = SERIES_START
     x1 = rules.RANKING_CUTOFF_WINDOW[1] + timedelta(days=6)
     ax.axvspan(rules.RANKING_CUTOFF_WINDOW[0], rules.RANKING_CUTOFF_WINDOW[1],
                color="0.5", alpha=0.15, zorder=0)
@@ -690,11 +725,11 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
             row["xs"], row["ys"], row["end"] = [], [], None
             continue
         if row["estimated"]:
-            end = _event_end(events, gender, row.get("tournament_no"))
-            row["end"] = end
-            row["xs"], row["ys"] = ([end], [row["points"]]) if end is not None else ([], [])
+            xs, ys = _hold_to_today(row["points"], today)
+            row["xs"], row["ys"] = xs, ys
+            row["end"] = xs[-1] if xs else None
             continue
-        xs, ys = _cumulative(results, row["key"], dates, best_n)
+        xs, ys = _cumulative(results, row["key"], dates, best_n, today)
         row["xs"], row["ys"] = xs, ys
         row["end"] = xs[-1] if xs else None
 
@@ -781,7 +816,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
                 transform=ax.transAxes, ha="center", va="center", fontsize=LABEL_FONT, color="0.25",
                 bbox=dict(boxstyle="round", facecolor="white", edgecolor="0.85", alpha=0.94))
 
-    if rules.RANKING_POINTS_START <= today <= x1:
+    if SERIES_START <= today <= x1:
         ax.axvline(today, color="black", linewidth=1.5, zorder=1)
 
     if ys_all:
@@ -798,6 +833,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ax.tick_params(labelsize=LABEL_FONT)
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
+    fig.subplots_adjust(left=0.07, right=0.98, bottom=0.04, top=0.90)
     _draw_table(side, rows, qualified_names, palette, projection)
     fig.text(0.01, 0.985, f"LA28 Olympic ranking race — {gender_name}", fontsize=MIN_FONT, va="top")
     notes = [rules.as_of_label(today)]
@@ -806,7 +842,6 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     if official_note:
         notes.append(official_note)
     fig.text(0.01, 0.955, " · ".join(notes), fontsize=MIN_FONT, color="0.3", va="top")
-    fig.subplots_adjust(left=0.07, right=0.98, bottom=0.04, top=0.90)
     return fig
 
 

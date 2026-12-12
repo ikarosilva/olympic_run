@@ -198,10 +198,9 @@ def test_roster_and_qualified_box_use_the_same_label():
         playing=playing, live_ranges=ranges,
     )
     labels = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert any(label.startswith("Already qualified:") and "Müller/Tillma. (GER)" in label for label in labels)
+    assert any(label.startswith("Qualified:") and "Müller/Tillma. (GER)" in label for label in labels)
     assert "Yan/Xia" in labels
     assert "out 17th" in labels
-    assert "390 est." in labels
     assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
 
 
@@ -232,17 +231,18 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     texts = [artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text()]
     words = [artist.get_text() for artist in texts]
     assert "C/D" in words
-    assert "390 est." in words
     assert "out 17th" in words
-    assert any(artist.get_text() == "GER" and artist.get_color() == ger for artist in texts)
+    assert any(artist.get_text() == "(GER)" and artist.get_color() == ger for artist in texts)
     assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
     assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
     assert not any("No finished counting events" in artist.get_text() for artist in texts)
-    line = next(artist for artist in fig.axes[0].lines if list(artist.get_ydata()) in ([390.0], [390]))
+    line = next(artist for artist in fig.axes[0].lines if _flat_level(artist) == 390)
     assert line.get_linestyle() == "--"
     assert line.get_markerfacecolor() in ("none", "None")
-    assert [_as_date(value) for value in line.get_xdata()] == [date(2026, 12, 13)]
-    assert "≥480 est." in words
+    assert [_as_date(value) for value in line.get_xdata()] == [plot_race.SERIES_START, today]
+    still = next(artist for artist in fig.axes[0].lines if _flat_level(artist) == 480)
+    assert still.get_linestyle() == "--"
+    assert [_as_date(value) for value in still.get_xdata()] == [plot_race.SERIES_START, today]
 
 
 def test_roster_splits_out_teams_and_colours_them_without_overlap():
@@ -276,13 +276,12 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
     assert "Longna./Longna." in words and "out 25th" in words
     assert "17th x2 - 390 est." not in words
     palette = colors.load_assigned()
-    ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "GER")
-    bra = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "BRA")
+    ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(GER)")
+    bra = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(BRA)")
     assert ger.get_color() == colors.hex_for("GER", palette)
     assert bra.get_color() == colors.hex_for("BRA", palette)
     joined = " ".join(words)
     assert "17th x" not in joined
-    assert "≥480 est." in words
     assert "T1 x2 - ≥480 est." in words
 
 
@@ -313,14 +312,21 @@ def test_tied_places_share_one_timeline_label():
     assert "17th x8 - 390 est." in words
     assert words.count("17th x8 - 390 est.") == 1
     assert not any("/" in word and word.endswith("est.") and word != "17th x8 - 390 est." for word in words)
-    flat = [line for line in fig.axes[0].lines if list(line.get_ydata()) in ([390], [390.0])]
+    flat = [line for line in fig.axes[0].lines if _flat_level(line) == 390]
     assert len(flat) == 1
-    assert [_as_date(value) for value in flat[0].get_xdata()] == [date(2026, 12, 13)]
-    assert round(fig.get_size_inches()[0] * 120) == 1600
+    assert [_as_date(value) for value in flat[0].get_xdata()] == [plot_race.SERIES_START, today]
+    assert round(fig.get_size_inches()[0] * plot_race.SAVE_DPI) == 2400
 
 
 def _as_date(value):
     return value.date() if hasattr(value, "date") else value
+
+
+def _flat_level(line) -> float | None:
+    ys = [float(value) for value in line.get_ydata()]
+    if not ys or any(value != ys[0] for value in ys):
+        return None
+    return ys[0]
 
 
 def _cache_rows(prefix: str, number: int, *, request_has: str | None = None):
@@ -487,13 +493,11 @@ def test_current_itapema_still_in_teams_rank_by_the_floor():
         )
         drawn = [
             line for line in fig.axes[0].lines
-            if line.get_linestyle() == "--" and list(line.get_ydata()) in (
-                [660], [660.0], [480], [480.0], [390], [390.0], [300], [300.0], [256], [256.0],
-            )
+            if line.get_linestyle() == "--" and _flat_level(line) in (660, 480, 390, 300, 256)
         ]
         assert drawn
         for line in drawn:
-            assert [_as_date(value) for value in line.get_xdata()] == [end]
+            assert [_as_date(value) for value in line.get_xdata()] == [plot_race.SERIES_START, today]
         checked += 1
     if checked == 0:
         pytest.skip("no Itapema cache")

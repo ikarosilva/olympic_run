@@ -16,10 +16,11 @@ or by the first name when the last name is empty.
 A label longer than seven characters keeps the first six and a dot. The
 count is Unicode code points. If the cut ends on a space, hyphen or
 apostrophe, that character is dropped before the dot ("Marie-Sara" is
-"Marie."). A comma in a short name becomes a space ("Mol, H." is "Mol H.").
+"Marie."). A comma in a short name becomes a space, and a first-name
+initial has no period ("Mol, H." is "Mol H").
 A trailing initial is added only when two different players on the same plot
 would otherwise share the short label. The surname is then cut to five letters
-and a dot: the Capogrosso brothers are "Capog. N." and "Capog. T."
+and a dot: the Capogrosso brothers are "Capog. N" and "Capog. T".
 Data files keep the full name. Every box and line uses team_text.
 """
 from __future__ import annotations
@@ -87,12 +88,17 @@ def _with_initial(surname: str, initial: str, extra: int) -> str:
         stem = surname
     else:
         stem = surname[:stem_len].rstrip(_CUT_ENDS) + "."
-    return f"{stem} {initial}."
+    return f"{stem} {initial}"
 
 
 def _plain(name: str) -> str:
-    """Commas are not part of a plot label. "Mol, H." is "Mol H."."""
+    """Commas are not part of a plot label. The initial's period is removed later."""
     return normalize(str(name or "").replace(",", " "))
+
+
+def _undotted_initial(text: str) -> str:
+    """A first-name initial has no period. "Mol H." is "Mol H"."""
+    return re.sub(r"(?<=\s[A-Za-z])\.$", "", text)
 
 
 def _split_initial(name: str) -> tuple[str, str]:
@@ -113,15 +119,15 @@ def short_name(name: str, extra: int = 0) -> str:
     surname, _initial = _split_initial(name)
     text = surname or _plain(name)
     if len(text) <= 7:
-        return text
+        return _undotted_initial(text)
     stem = 6 + max(0, int(extra))
     if stem >= len(text):
-        return text
+        return _undotted_initial(text)
     # "Gerda " would become "Gerda .", and "Marie-" would become "Marie-.".
     cut = text[:stem].rstrip(_CUT_ENDS)
     if not cut or cut == text:
-        return text
-    return cut + "."
+        return _undotted_initial(text)
+    return _undotted_initial(cut + ".")
 
 
 def _player_key(display: str, first: str, last: str) -> str:

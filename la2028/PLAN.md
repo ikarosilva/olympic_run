@@ -80,12 +80,16 @@ drop the header for those). Public but undocumented: cache responses and keep re
 
 ## Plot (one per gender)
 
-- Cumulative points over time for the top ~20 teams, from 1 Nov 2026 to the cut-off window.
+Race plot layout as of 12 Dec 2026 is the owner's reference; do not change formatting unless asked.
+
+- Cumulative points over time for the top ~20 teams, from 1 Dec 2026 to the cut-off window.
+  Until a result changes the total, the line is flat from 1 Dec through the as-of day.
 - Event lines from the timeline plot in the background (Beach Elite, World Championships).
-- The figure is stacked: the timeline is full width on top, and the ranking table is full
-  width below it, in two or three equal blocks read from the left. Every team is listed.
-  Width is 1600 px. The smallest type is 24 pt. Each team is two lines so the
-  columns still fit.
+- The figure is stacked: the timeline is full width on top and takes most of the
+  height. The ranking below is two or three columns, read from the left, each
+  filled top to bottom. Columns are #, Team (NOC), and Status, with Status
+  beside the team. The NOC is in the country colour. Every team is listed.
+  Width is 2400 px. The smallest type in the table is 12 pt.
 - Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ in the
   table, status "over NOC cap"); marker = already qualified by another route; faded = under
   8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.
@@ -95,8 +99,9 @@ drop the header for those). Public but undocumented: cache responses and keep re
   whitespace collapsed. Player first and last names are used only to replace a part that is
   empty or garbled, and to grow a label when two different players would otherwise match.
   Garbled means initials stand in for the name ("Yan  X./X. Y. Xia"). A normal "Surname I."
-  is kept. Longer than seven characters: the first six and a dot. A cut that ends on a
-  space, hyphen or apostrophe drops that character first ("Marie-Sara" is "Marie.").
+  keeps the initial without a period ("Mol H"). Longer than seven characters: the first six
+  and a dot. A cut that ends on a space, hyphen or apostrophe drops that character first
+  ("Marie-Sara" is "Marie.").
   Every box and line on a plot uses the same label.
 - Colour: one per country, from `la2028/data/flag_colors.csv` (`precision` is
   `official` or `approximation`), stored in `la2028/data/country_colors.csv`.

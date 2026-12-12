@@ -16,8 +16,8 @@ def test_a_short_name_stays_whole():
 
 
 def test_a_comma_in_a_short_name_becomes_a_space():
-    assert names.short_name("Mol, H.") == "Mol H."
-    assert names.short_team("Mol, H./Berntsen") == "Mol H./Bernts."
+    assert names.short_name("Mol, H.") == "Mol H"
+    assert names.short_team("Mol, H./Berntsen") == "Mol H/Bernts."
 
 
 def test_an_accented_name_counts_characters_not_bytes():
@@ -91,7 +91,7 @@ def test_itapema_labels_use_the_team_name():
     assert names.short_name("Ana Patrícia") == "Ana Pa."
     assert names.short_name("Taiana Lima") == "Taiana."
     assert names.short_name("Esther M") == "Esther."
-    assert names.short_name("Yan  X.") == "Yan X."
+    assert names.short_name("Yan  X.") == "Yan X"
 
 
 def test_a_hyphen_or_apostrophe_at_the_cut_is_dropped():
@@ -108,8 +108,8 @@ def test_an_initial_is_added_only_when_two_players_would_share_a_label():
         ("Sagstetter, B.", "", ""),
         ("Sagstetter, J.", "", ""),
     ])
-    assert both[names._player_key("Sagstetter, B.", "", "")] == "Sagst. B."
-    assert both[names._player_key("Sagstetter, J.", "", "")] == "Sagst. J."
+    assert both[names._player_key("Sagstetter, B.", "", "")] == "Sagst. B"
+    assert both[names._player_key("Sagstetter, J.", "", "")] == "Sagst. J"
 
 
 def test_capogrosso_brothers_keep_the_initial():
@@ -124,8 +124,8 @@ def test_capogrosso_brothers_keep_the_initial():
         "player1_first": "Nicolás", "player1_last": "Capogrosso N.",
         "player2_first": "Tomas", "player2_last": "Capogrosso",
     }
-    assert names.team_text(team) == "Capog. N./Capog. T."
-    assert names.team_text({"team_name": "Capogrosso N./Capogrosso T."}) == "Capog. N./Capog. T."
+    assert names.team_text(team) == "Capog. N/Capog. T"
+    assert names.team_text({"team_name": "Capogrosso N./Capogrosso T."}) == "Capog. N/Capog. T"
 
 
 def test_a_shared_surname_grows_from_the_first_name():
@@ -134,4 +134,4 @@ def test_a_shared_surname_grows_from_the_first_name():
         "player1_first": "Ana", "player1_last": "Silva",
         "player2_first": "Maria", "player2_last": "Silva",
     }
-    assert names.team_text(left) == "Silva A./Silva M."
+    assert names.team_text(left) == "Silva A/Silva M"
