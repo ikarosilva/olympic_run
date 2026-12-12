@@ -44,7 +44,10 @@ _EVENT_HEADER = {
     ranking.vis.TYPE_WORLD_CHAMPS: "Worlds",
     ranking.vis.TYPE_CHALLENGE: "Challenge",
 }
-_LEGEND = "★ already qualified · ✗ over NOC cap (max 2 teams per country; USA host place counts as one)"
+_LEGEND = (
+    "★ already qualified · ✗ out on country limit "
+    "(max 2 per country; USA 1, host place counts as one)"
+)
 # Figure matches the page. The axes interior is a lighter cream. No texture.
 PAGE = "#F3E7CF"
 CREAM = "#FBF6EC"
@@ -490,18 +493,52 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             current = row["points"]
         row["rank"] = rank
         row["tied"] = counts[row["points"]] > 1
+    _mark_country_limits(rows)
     return rows, qualified_names
 
 
-def _over_cap(row: dict) -> bool:
-    return row.get("projection_status") == "noc_cap"
+def _starred(row: dict) -> bool:
+    return bool(row.get("qualified") or row.get("projection_status") == "qualified_other")
+
+
+def _noc_limit(noc: str) -> int:
+    """Ranking places left for this country. The USA host place uses one of its two."""
+    if noc == rules.HOST_NOC:
+        return 1
+    return rules.MAX_TEAMS_PER_NOC
+
+
+def _mark_country_limits(rows: list[dict]) -> None:
+    """✗ when this rank is certainly outside the country limit.
+
+    A team is out when at least that many teammates have a strictly better rank.
+    ★ teams do not count and are never marked. A tie leaves every tied team unmarked.
+    """
+    for row in rows:
+        row["country_out"] = False
+    for row in rows:
+        if _starred(row) or row.get("rank") is None:
+            continue
+        noc = row.get("noc") or ""
+        if not noc:
+            continue
+        better = sum(
+            1 for other in rows
+            if other is not row
+            and other.get("noc") == noc
+            and other.get("rank") is not None
+            and other["rank"] < row["rank"]
+            and not _starred(other)
+        )
+        if better >= _noc_limit(noc):
+            row["country_out"] = True
 
 
 def _olympic_mark(row: dict) -> str:
-    """★ already qualified by another route. ✗ over the NOC cap. Otherwise nothing."""
-    if row.get("qualified") or row.get("projection_status") == "qualified_other":
+    """★ already qualified by another route. ✗ out on the country limit. ★ wins."""
+    if _starred(row):
         return "★"
-    if _over_cap(row):
+    if row.get("country_out"):
         return "✗"
     return ""
 
@@ -513,6 +550,25 @@ def _display_name(row: dict) -> str:
 
 def _event_cell(row: dict) -> str:
     return str(row.get("event_cell") or "")
+
+
+def _points_cell(row: dict) -> str:
+    """The total drawn on the plot. Missing stays an em dash, never zero."""
+    points = row.get("points")
+    if points is None or (isinstance(points, float) and pd.isna(points)):
+        return "—"
+    return _points_text(points, bool(row.get("estimated")), minimum=bool(row.get("minimum")))
+
+
+def _takes_ranking_place(row: dict) -> bool:
+    """A ranking place, not a team the rules skip (country limit, already qualified, shared athlete)."""
+    if row.get("rank") is None:
+        return False
+    if _olympic_mark(row) in ("★", "✗"):
+        return False
+    if row.get("projection_status") in ("shared_athlete", "ineligible", "qualified_other"):
+        return False
+    return True
 
 
 def _day(value):
@@ -690,17 +746,32 @@ def _text_right(ax, artist) -> float:
 
 
 def _with_cut_row(rows: list[dict], projection: ranking.Projection) -> list[dict]:
-    """Insert the divider after the last team inside the ranking places."""
+    """Divider after the 14th team that takes a place, including a tie that straddles it.
+
+    Teams skipped above that place (country limit, already qualified, shared athlete)
+    sit above the line too. No line when the ranking has no counted points.
+    """
     if projection.cut_points is None:
         return rows
-    last_in = None
-    for index, row in enumerate(rows):
-        if row.get("projection_status") == "qualifier":
-            last_in = index
-    if last_in is None:
+    if not any(row.get("points") is not None for row in rows):
         return rows
+    places = projection.places or rules.RANKING_PLACES
+    taken = 0
+    cut_after = None
+    for index, row in enumerate(rows):
+        if not _takes_ranking_place(row):
+            continue
+        taken += 1
+        if taken == places:
+            cut_after = index
+            break
+    if cut_after is None:
+        return rows
+    points = rows[cut_after].get("points")
+    while cut_after + 1 < len(rows) and rows[cut_after + 1].get("points") == points:
+        cut_after += 1
     marked = list(rows)
-    marked.insert(last_in + 1, {"cut": True})
+    marked.insert(cut_after + 1, {"cut": True})
     return marked
 
 
@@ -761,8 +832,9 @@ def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
 
 
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
-                projection: ranking.Projection, notes: list[str], event_header: str) -> None:
-    """Every team, in columns read left to right: #, Team (NOC), and the event."""
+                projection: ranking.Projection, notes: list[str],
+                event_header: str | None) -> None:
+    """Every team: #, Team (NOC), Points, and the event while one is in focus."""
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.set_facecolor(CREAM)
@@ -776,14 +848,17 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     note_lines = []
     for note in notes:
         note_lines.extend(_wrap_line(note, 90))
-    footer = len(qualified_lines) + 1 + 1 + len(note_lines)
+    footer = len(qualified_lines) + 1 + len(note_lines)
     slots = per + 1 + footer
     step = 0.98 / slots
     gutter = 0.016
     columns = [shown[i * per:(i + 1) * per] for i in range(blocks)]
-    # Column x positions come from the longest entry, so the name, NOC and status never meet.
-    measured: list[tuple[str, str]] = [("#  Team (NOC)", "bold"), (event_header, "bold"),
-                                       ("— projected cut —", "normal")]
+    # Widths are the longest entry in each column, so the name, NOC, points and event never meet.
+    show_event = bool(event_header)
+    measured: list[tuple[str, str]] = [("#  Team (NOC)", "bold"), ("Points", "bold")]
+    if show_event:
+        measured.append((event_header, "bold"))
+    measured.append(("— projected cut —", "normal"))
     groups_meta: list[list[tuple]] = []
     for group in columns:
         meta = []
@@ -791,33 +866,49 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
             if row.get("cut"):
                 meta.append(None)
                 continue
-            rank, name, noc, event = (
-                _rank_label(row), _display_name(row), f"({row['noc']})", _event_cell(row),
-            )
-            measured.extend([(rank, "normal"), (name, "normal"), (noc, "normal"), (event or " ", "normal")])
-            meta.append((rank, name, noc, event, _olympic_mark(row) == "✗", row["noc"]))
+            rank, name, noc = _rank_label(row), _display_name(row), f"({row['noc']})"
+            points, event = _points_cell(row), _event_cell(row) if show_event else ""
+            measured.extend([
+                (rank, "normal"), (name, "normal"), (noc, "normal"), (points, "normal"),
+            ])
+            if show_event:
+                measured.append((event or " ", "normal"))
+            meta.append((rank, name, noc, points, event, _olympic_mark(row) == "✗", row["noc"]))
         groups_meta.append(meta)
     widths = _data_widths(ax, measured)
     cursor = 0
-    header_w, status_header_w, cut_w = widths[cursor:cursor + 3]
-    cursor += 3
+    header_w, points_header_w = widths[cursor], widths[cursor + 1]
+    cursor += 2
+    event_header_w = 0.0
+    if show_event:
+        event_header_w = widths[cursor]
+        cursor += 1
+    cut_w = widths[cursor]
+    cursor += 1
     gap = MIN_FONT * (ax.figure.dpi / 72) * 0.55 / ax.get_window_extent().width
     specs = []
+    step_cells = 5 if show_event else 4
     for meta in groups_meta:
-        rank_w = name_w = noc_w = status_w = 0.0
+        rank_w = name_w = noc_w = points_w = event_w = 0.0
         for item in meta:
             if item is None:
                 continue
             rank_w = max(rank_w, widths[cursor])
             name_w = max(name_w, widths[cursor + 1])
             noc_w = max(noc_w, widths[cursor + 2])
-            status_w = max(status_w, widths[cursor + 3])
-            cursor += 4
-        status_w = max(status_w, status_header_w)
+            points_w = max(points_w, widths[cursor + 3])
+            if show_event:
+                event_w = max(event_w, widths[cursor + 4])
+            cursor += step_cells
+        points_w = max(points_w, points_header_w)
+        event_w = max(event_w, event_header_w)
         left = max(header_w, rank_w + gap + name_w + gap + noc_w)
+        span = left + gap + points_w
+        if show_event:
+            span += gap + event_w
         specs.append({
-            "meta": meta, "rank_w": rank_w, "name_w": name_w,
-            "left": left, "span": max(left + gap + status_w, cut_w),
+            "meta": meta, "rank_w": rank_w, "name_w": name_w, "noc_w": noc_w,
+            "left": left, "points_w": points_w, "span": max(span, cut_w),
         })
     block_gutter = max(gap * 2, gutter)
     content = sum(spec["span"] for spec in specs) + block_gutter * (len(specs) - 1)
@@ -827,12 +918,16 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
         rank_x = origin
         name_x = rank_x + spec["rank_w"] + gap
         noc_x = name_x + spec["name_w"] + gap
-        status_x = origin + spec["left"] + gap
+        points_x = origin + spec["left"] + gap
+        event_x = points_x + spec["points_w"] + gap
         y = 0.99
         ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
                 fontfamily=TABLE_FONT, color="0.25", va="top")
-        ax.text(status_x, y, event_header, fontsize=MIN_FONT, fontweight="bold",
+        ax.text(points_x, y, "Points", fontsize=MIN_FONT, fontweight="bold",
                 fontfamily=TABLE_FONT, color="0.25", va="top")
+        if show_event:
+            ax.text(event_x, y, event_header, fontsize=MIN_FONT, fontweight="bold",
+                    fontfamily=TABLE_FONT, color="0.25", va="top")
         y -= step
         for item in spec["meta"]:
             if item is None:
@@ -840,14 +935,15 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
                         color="0.25", va="top")
                 y -= step
                 continue
-            rank, name, noc, event, capped, noc_code = item
+            rank, name, noc, points, event, capped, noc_code = item
             ink = "0.45" if capped else "0.1"
             ax.text(rank_x, y, rank, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             ax.text(name_x, y, name, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             noc_colour = "0.45" if capped else colors.hex_for(noc_code, palette)
             ax.text(noc_x, y, noc, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=noc_colour, va="top")
-            if event:
-                ax.text(status_x, y, event, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
+            ax.text(points_x, y, points, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
+            if show_event and event:
+                ax.text(event_x, y, event, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             y -= step
         origin += spec["span"] + block_gutter + extra
     y = 0.99 - step * (1 + per)
@@ -855,9 +951,6 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
         ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.2",
                 va="top", clip_on=False)
         y -= step
-    ax.text(0.0, y, f"{rules.HOST_NOC} host place", fontsize=MIN_FONT, fontfamily=TABLE_FONT,
-            color=colors.hex_for(rules.HOST_NOC, palette), va="top")
-    y -= step
     ax.text(0.0, y, _LEGEND, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.35",
             va="top", clip_on=False)
     y -= step
@@ -1024,7 +1117,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     focus = _focus_event(events, gender, today, results)
     if focus is not None and not focus["running"]:
         _apply_finished_places(rows, results, focus, gender)
-    event_header = event_column_header(focus)
+    event_header = event_column_header(focus) if focus is not None else None
     has_cut = projection.cut_points is not None and projection.qualifiers is not None and not projection.qualifiers.empty
     shown_count = len(rows) + (1 if has_cut else 0)
     blocks = _table_blocks(max(shown_count, 1))

@@ -72,7 +72,9 @@ def test_empty_race_saves(tmp_path):
     assert "A/B" in text2
     assert "in" in words2
     assert "Beach Elite" in words2
-    assert "USA host place" in text2
+    assert "USA host place" not in text2
+    assert plot_race._LEGEND in words2
+    assert "Points" in words2
     assert "Still in (Itapema)" not in text2
 
 
@@ -130,7 +132,8 @@ def test_cut_line_and_styles_come_from_the_rules():
     text = " ".join(t.get_text() for t in fig.findobj(match=lambda a: hasattr(a, "get_text")))
     assert f"projected cut: {proj.cut_points}" in text
     assert "— projected cut —" in text
-    assert "✗" in text and "over NOC cap" in text
+    assert "✗" in text and "out on country limit" in text
+    assert "USA host place" not in text
     lines = fig.axes[0].lines
     assert any(line.get_linestyle() == "--" for line in lines)
     assert any(line.get_marker() == "*" for line in lines)
@@ -162,7 +165,8 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
     assert "provisional cut" in text
     assert "Kraft/Cheng" in text
     assert "1840" in text
-    assert "USA host place" in text
+    assert "USA host place" not in text
+    assert "out on country limit" in text
     team = next(line for line in fig.axes[0].lines if (line.get_alpha() or 1) < 0.5)
     assert team.get_alpha() < 0.5
 
@@ -226,7 +230,7 @@ def test_event_column_follows_the_type_and_olympic_marks_stay_on_the_name():
     skipped = next(row for row in rows if row["name"] == "Skip/Skip")
     assert skipped["event_cell"] == ""
     assert plot_race._LEGEND in words
-    assert "USA host place" in words
+    assert "USA host place" not in words
     assert not any(word.startswith("Qualified:") for word in words)
 
 
@@ -657,3 +661,100 @@ def test_projection_history_is_one_snapshot_per_day(tmp_path):
     pd.DataFrame(columns=plot_race.PROJECTION_COLUMNS).rename(columns={"as_of": "run_date"}).to_csv(old, index=False)
     assert plot_race.append_projections(old, today, {}) == "empty"
     assert list(pd.read_csv(old).columns) == plot_race.PROJECTION_COLUMNS
+
+
+def _limit_row(noc: str, rank: int, *, qualified: bool = False, status: str | None = None,
+               points: int | None = None) -> dict:
+    return {
+        "name": f"{noc}-{rank}",
+        "noc": noc,
+        "rank": rank,
+        "points": points if points is not None else 1000 - rank,
+        "qualified": qualified,
+        "projection_status": status,
+        "country_out": False,
+        "tied": False,
+    }
+
+
+def test_country_limit_marks_the_team_that_is_certainly_out():
+    bra = [_limit_row("BRA", 1), _limit_row("BRA", 2), _limit_row("BRA", 3)]
+    plot_race._mark_country_limits(bra)
+    assert [plot_race._olympic_mark(row) for row in bra] == ["", "", "✗"]
+
+    usa = [_limit_row("USA", 4), _limit_row("USA", 9)]
+    plot_race._mark_country_limits(usa)
+    assert [plot_race._olympic_mark(row) for row in usa] == ["", "✗"]
+
+    tied = [_limit_row("USA", 2), _limit_row("USA", 2), _limit_row("USA", 2)]
+    plot_race._mark_country_limits(tied)
+    assert [plot_race._olympic_mark(row) for row in tied] == ["", "", ""]
+
+    # The star does not use a ranking slot, so the two others stay inside the limit of 2.
+    starred = [
+        _limit_row("BRA", 1, qualified=True),
+        _limit_row("BRA", 2),
+        _limit_row("BRA", 5),
+    ]
+    plot_race._mark_country_limits(starred)
+    assert [plot_race._olympic_mark(row) for row in starred] == ["★", "", ""]
+
+    below = [_limit_row("GER", 20), _limit_row("GER", 21), _limit_row("GER", 40)]
+    plot_race._mark_country_limits(below)
+    assert [row["country_out"] for row in below] == [False, False, True]
+
+
+class _Cut:
+    def __init__(self, cut, places=14):
+        self.cut_points = cut
+        self.places = places
+
+
+def test_cut_row_counts_skipped_teams_and_a_straddling_tie():
+    rows = [
+        _limit_row("BRA", 1, points=100),
+        _limit_row("BRA", 2, points=99),
+        _limit_row("BRA", 3, points=98),
+        _limit_row("USA", 4, points=97),
+        _limit_row("USA", 5, points=96),
+        _limit_row("SUI", 6, points=95, qualified=True),
+    ]
+    for index in range(11):
+        rows.append(_limit_row(f"N{index}", 7 + index, points=90 - index))
+    plot_race._mark_country_limits(rows)
+    shown = plot_race._with_cut_row(rows, _Cut(50))
+    assert shown[17].get("cut") is True
+    assert not any(row.get("cut") for row in shown[:17])
+
+    tied = [_limit_row(f"C{index}", index + 1, points=200 - index) for index in range(13)]
+    tied.extend(_limit_row(f"T{index}", 14, points=100) for index in range(3))
+    plot_race._mark_country_limits(tied)
+    shown = plot_race._with_cut_row(tied, _Cut(100))
+    assert [row.get("cut") is True for row in shown].index(True) == 16
+
+    blank = [_limit_row("BRA", 1, points=None)]
+    blank[0]["rank"] = None
+    plot_race._mark_country_limits(blank)
+    assert plot_race._with_cut_row(blank, _Cut(None)) == blank
+    assert not any(row.get("cut") for row in plot_race._with_cut_row(blank, _Cut(10)))
+
+
+def test_points_column_marks_estimates_and_never_prints_a_missing_zero():
+    assert plot_race._points_cell({"points": 480, "estimated": True, "minimum": False}) == "480 est."
+    assert plot_race._points_cell({"points": 480, "estimated": True, "minimum": True}) == "≥480 est."
+    assert plot_race._points_cell({"points": None, "estimated": False}) == "—"
+    assert plot_race._points_cell({}) == "—"
+    assert "0" not in plot_race._points_cell({"points": None})
+
+    today = date(2026, 12, 12)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="W", as_of=today)
+    fig = plot_race.plot_gender(
+        gender="W", gender_name="women", results=ranking.empty_results(), projection=proj,
+        events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
+    )
+    words = [artist.get_text() for artist in fig.findobj(match=lambda item: hasattr(item, "get_text"))]
+    assert "Points" in words
+    assert "Beach Elite" not in words and "Event" not in words
+    assert "USA host place" not in words
+    assert plot_race._LEGEND in words

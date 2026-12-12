@@ -26,22 +26,15 @@ Open, in order:
       winner_key, total number of sets, and average points per set (per team and both teams
       together), derived from the set scores already in `matches.csv`. Unplayed or forfeited
       matches are flagged, not counted as zero.
-- [ ] Team table: add a "Points" column with each team's ranking total (best 12, est. where
-      estimated). Keep the event column ("Beach Elite": in / 9th / 17th) while an event is live,
-      since it shows places, not points; between events it can be dropped. Owner-approved change
-      to the locked layout.
-- [ ] Team table: mark with ✗ every team that is out because of the country limit, above or
-      below the cut: 3rd or lower in its country, and for the USA 2nd or lower (the host place
-      already uses one of the USA's two). Today ✗ only shows for a team above the cut, and
-      nothing shows while no points are counted (Itapema table still unverified). Update the
-      legend. Open (owner): how to mark same-country teams that share a rank.
-- [ ] Projected cut row ("— projected cut —", already in the code): confirm it shows once points
-      count. It must sit after the 14th team that takes a place, so the row count above it is
-      14 + the teams skipped above it (✗ country limit, ★ already qualified, shared athlete).
-      The ranking code already counts it that way; check it on the real table.
-- [ ] Team table: the line "USA host place" under the table stands alone and reads as a
-      leftover. Either remove it or fold it into the legend (the legend already says the host
-      place counts as one).
+- [x] Team table: "Points" column (best 12, " est." when estimated, "—" when unknown).
+      The event column stays while an event is in focus and is dropped when none is.
+- [x] Team table: ✗ marks every team certainly out on the country limit (2 per NOC, 1 for
+      the USA), above or below the cut. A tie marks none of the tied teams. ★ never counts
+      and is never ✗. Legend updated.
+- [x] Projected cut row sits after the 14th team that takes a place (skipped ✗, ★ and
+      shared-athlete teams above it are extra rows). A tie that straddles the cut stays
+      above the line. No cut row when no points are counted.
+- [x] Team table: the standalone "USA host place" line is removed. The legend covers it.
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
@@ -164,21 +157,21 @@ drop the header for those). Public but undocumented: cache responses and keep re
 ## Plot (one per gender)
 
 Race plot layout as of 12 Dec 2026 is the owner's reference; do not change formatting unless asked.
-On 12 Dec 2026 the owner asked for a tighter page, then to stop the 22 pt text colliding. The title is one line, "LA 2028 Race - Women - 12 Dec 2026" (or Men; the date is the as-of day), at 20 pt. Table text, axis tick labels, event labels and tie-marker labels are 18 pt. Nothing else sits above the timeline. The estimate note, and any official-check or FIVB-page note, sit under the table and only when they apply. Tie-marker labels keep the tier or place and the team count only ("T1 x8", "17th x8"); the points stay on the y-axis and the hollow marker plus the note under the table mark an estimate. Those labels sit to the right of the marker. If that would cross the World Series Dubai band they move left of the Itapema line, or onto a light box if that still collides. Event labels stay off the event lines: "Europe (TBC)", "Worlds NL 13-22 Aug 2027", "WS Dubai". Each table column is as wide as its longest entry, so the team, the NOC and the event place do not touch. The ranking stays in three blocks when there are more than 30 rows, with no "+N more". The event column replaces Status. Its header is the type of the event in progress, or of the last finished counting event if none is running: Beach Elite, World Series, Worlds, or Challenge. The cell is "in" while the team is still playing that event, otherwise its place ("9th", "17th", "33rd"), and blank if the team did not play it. Olympic status is a symbol before the team name, in DejaVu Sans: ★ already qualified by another route, ✗ over the NOC cap (those rows stay grey), and no symbol otherwise. One line under the table reads "★ already qualified · ✗ over NOC cap (max 2 teams per country; USA host place counts as one)". The separate Qualified list is left off when every qualified team already has a ★. USA host place stays. Outer margins are tight, the gap under the title and between the timeline and the table is small, and the timeline panel is shorter than the table, with the y-axis top just above the highest marker. The x-axis range is unchanged. The figure background is flat #F3E7CF and the axes interior is #FBF6EC. The page uses a generated sand grain, `la2028/site/sand.png`, on the same #F3E7CF, with text #222 and a system sans-serif stack. There is no visible page heading: the tab title and a visually hidden h1 are "LA 2028 Beach Volleyball Olympic Race", and the figure titles carry the name and date. The estimate note and the IOC PDF link stay at the bottom. The figure stays 2400 px wide.
+On 12 Dec 2026 the owner asked for a tighter page, then to stop the 22 pt text colliding. The title is one line, "LA 2028 Race - Women - 12 Dec 2026" (or Men; the date is the as-of day), at 20 pt. Table text, axis tick labels, event labels and tie-marker labels are 18 pt. Nothing else sits above the timeline. The estimate note, and any official-check or FIVB-page note, sit under the table and only when they apply. Tie-marker labels keep the tier or place and the team count only ("T1 x8", "17th x8"); the points stay on the y-axis and the hollow marker plus the note under the table mark an estimate. Those labels sit to the right of the marker. If that would cross the World Series Dubai band they move left of the Itapema line, or onto a light box if that still collides. Event labels stay off the event lines: "Europe (TBC)", "Worlds NL 13-22 Aug 2027", "WS Dubai". Each table column is as wide as its longest entry, so the team, the NOC, the points and the event place do not touch. The ranking stays in three blocks when there are more than 30 rows, with no "+N more". Columns are #, Team (NOC), Points, then the event column while a focus event exists (dropped when none does). Points is the total the plot uses, with " est." when any of it is estimated, and "—" when it is unknown (never 0). The event header is Beach Elite, World Series, Worlds, or Challenge. The cell is "in" while the team is still playing, otherwise its place, and blank if they did not play. Olympic status is a symbol before the team name, in DejaVu Sans: ★ already qualified, ✗ certainly out on the country limit (2 per country, 1 for the USA; grey text), using strictly better ranks. Tied teams of one country are not marked. ★ wins over ✗ and does not count toward the limit. The legend is "★ already qualified · ✗ out on country limit (max 2 per country; USA 1, host place counts as one)". There is no separate USA host place line. The projected cut row sits after the 14th team that takes a ranking place, so skipped ✗, ★ and shared-athlete teams above it add to the rows above the line. A tie that straddles the cut stays above the line, and the drawing-of-lots flag stays. No cut row when no ranking can be formed. The separate Qualified list is left off when every qualified team already has a ★. Outer margins are tight, the gap under the title and between the timeline and the table is small, and the timeline panel is shorter than the table, with the y-axis top just above the highest marker. The x-axis range is unchanged. The figure background is flat #F3E7CF and the axes interior is #FBF6EC. The page uses a generated sand grain, `la2028/site/sand.png`, on the same #F3E7CF, with text #222 and a system sans-serif stack. There is no visible page heading: the tab title and a visually hidden h1 are "LA 2028 Beach Volleyball Olympic Race", and the figure titles carry the name and date. The estimate note and the IOC PDF link stay at the bottom. The figure stays 2400 px wide.
 
 - Cumulative points over time for the top ~20 teams, from 1 Dec 2026 to the cut-off window.
   Until a result changes the total, the line is flat from 1 Dec through the as-of day.
 - Event lines from the timeline plot in the background (Beach Elite, World Championships).
 - The figure is stacked: the timeline is full width on top and takes most of the
   height. The ranking below is two or three columns, read from the left, each
-  filled top to bottom. Columns are #, Team (NOC), and the current event
-  (Beach Elite, World Series, Worlds, or Challenge). ★ or ✗ sits before the
-  team name. The NOC is in the country colour. Every team is listed.
+  filled top to bottom. Columns are #, Team (NOC), Points, and the current event
+  while one is in focus. ★ or ✗ sits before the team name. The NOC is in the
+  country colour. Every team is listed.
   Width is 2400 px. The table, axis ticks, event labels and tie markers are 18 pt;
   the figure title is 20 pt.
-- Line style: solid = projected top 14; dashed and faded = over the NOC cap (an ✗ before
-  the name, grey text); marker = already qualified by another route (a ★ before the name);
-  faded = under
+- Line style: solid = projected top 14; dashed and faded = over the NOC cap in the
+  projection. The table ✗ is the country-limit mark (grey text), including teams below
+  the cut. A ★ before the name is a team already qualified by another route; faded = under
   8 events in strict mode, or unable to reach 8 before the cut-off in provisional mode.
   The cut line is dashed. While the 8-event minimum cannot yet apply it is labelled a
   provisional cut, and nobody is called qualified by the ranking.
