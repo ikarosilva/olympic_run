@@ -17,6 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import colors
 import estimates
 import plot_race
 import plot_timeline
@@ -27,7 +28,8 @@ import vis
 import weather
 
 
-def run(today: date) -> None:
+def run(today: date, *, reassign_colors: bool = False) -> None:
+    colors.sync_stored(reassign=reassign_colors)
     ev = plot_timeline.load_events(today)
     (plot_timeline.HERE / "data").mkdir(exist_ok=True)
     (plot_timeline.HERE / "output").mkdir(exist_ok=True)
@@ -169,8 +171,12 @@ def _refresh_match_data(events, today: date) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Refresh the LA28 ranking race from VIS")
     parser.add_argument("--today", type=date.fromisoformat, default=date.today())
+    parser.add_argument(
+        "--reassign-colors", action="store_true",
+        help="Recolour every country. This is the only way a stored country colour is replaced.",
+    )
     args = parser.parse_args()
-    run(args.today)
+    run(args.today, reassign_colors=args.reassign_colors)
 
 
 if __name__ == "__main__":

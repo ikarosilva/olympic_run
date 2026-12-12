@@ -78,11 +78,14 @@ drop the header for those). Public but undocumented: cache responses and keep re
 - Line style: solid = projected top 14; dashed = over NOC cap; marker = already qualified by another
   route; faded = under 8 events in strict mode, or unable to reach 8 before the cut-off in
   provisional mode. The provisional cut line is dashed.
-- Colour: one per country, from `la2028/data/flag_colors.csv`, stored in
-  `la2028/data/country_colors.csv`. A stored colour is kept; only a new country is
-  assigned. White and any colour below contrast 3:1 on white (WCAG 2.1 non-text)
-  is left out. Two teams from one country share the colour and take different line
-  styles. The name stays on the line.
+- Colour: one per country, from `la2028/data/flag_colors.csv` (`precision` is
+  `official` or `approximation`), stored in `la2028/data/country_colors.csv`.
+  Distance is CIE76. The choice maximises the smallest distance, then minimises
+  pairs closer than 10. A stored colour is kept; only a new country is assigned.
+  `python la2028/update.py --reassign-colors` is the only run that recolours a
+  country already in the file. White and any colour below contrast 3:1 on white
+  (WCAG 2.1 non-text) is left out. Two teams from one country share the colour
+  and take different line styles. The name stays on the line.
 - Both this plot and the timeline mark the calendar as published through the last counting event
   (`ranking.last_published_counting_end`). A later non-counting event, such as the U21 world
   championships on 31 Oct 2027 (VIS type 13), does not move that date.

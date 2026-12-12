@@ -64,12 +64,48 @@ def test_same_country_teams_share_a_colour_and_not_a_line():
     assert second != first
 
 
+def test_optimizer_beats_greedy_and_separates_colours_the_flags_allow():
+    flags = pd.DataFrame([
+        {"country_code": "AAA", "color_name": "red", "hex": "#FF0000", "source": "t"},
+        {"country_code": "AAA", "color_name": "blue", "hex": "#000080", "source": "t"},
+        {"country_code": "BBB", "color_name": "red", "hex": "#FF0000", "source": "t"},
+        {"country_code": "CCC", "color_name": "green", "hex": "#008000", "source": "t"},
+    ])
+    required = ["AAA", "BBB", "CCC"]
+    greedy = colors.greedy_assign(flags, required=required)
+    best = colors.assign(flags, required=required)
+    again = colors.assign(flags, required=required)
+    assert best.to_dict("list") == again.to_dict("list")
+    assert colors.quality(best) > colors.quality(greedy)
+    assert colors.duplicates(best) == []
+
+
+def test_reassign_is_the_only_way_to_replace_a_stored_colour(tmp_path, monkeypatch):
+    flags = _flags()
+    flag_path = tmp_path / "flag_colors.csv"
+    color_path = tmp_path / "country_colors.csv"
+    flags.to_csv(flag_path, index=False)
+    monkeypatch.setattr(colors, "FLAG_COLORS", flag_path)
+    first = colors.sync_stored(["AAA", "BBB"], path=color_path)
+    original = first.loc[first["country_code"] == "AAA", "hex"].item()
+    color_path.write_text(color_path.read_text().replace(original, "#111111"))
+    kept = colors.sync_stored(["AAA", "BBB"], path=color_path)
+    assert kept.loc[kept["country_code"] == "AAA", "hex"].item() == "#111111"
+    replaced = colors.sync_stored(["AAA", "BBB"], reassign=True, path=color_path)
+    assert replaced.loc[replaced["country_code"] == "AAA", "hex"].item() == original
+    assert list(replaced["hex"]) == list(first["hex"])
+
+
 def test_shipped_colours_match_a_fresh_run_and_clear_the_background():
     stored = colors.load_assigned()
-    fresh = colors.assign(colors.load_flags(), required=list(stored["country_code"]))
+    flags = colors.load_flags()
+    fresh = colors.assign(flags, required=list(stored["country_code"]))
+    greedy = colors.greedy_assign(flags, required=list(stored["country_code"]))
     assert list(fresh["country_code"]) == list(stored["country_code"])
     assert list(fresh["hex"]) == list(stored["hex"])
     assert list(fresh["chosen_from_flag"]) == list(stored["chosen_from_flag"])
+    assert colors.quality(fresh) >= colors.quality(greedy)
     for hex_color in stored["hex"]:
         assert colors.acceptable(hex_color)
         assert hex_color.upper() != "#FFFFFF"
+    assert set(flags["precision"]) <= {"official", "approximation"}
