@@ -56,6 +56,7 @@ def run(today: date) -> None:
             gender=code, gender_name=slug, results=results, projection=proj,
             events=events, quotas=quotas, today=today, best_n=rules.BEST_N_RESULTS,
             show_challenge=True, playing=[team for team in on_court if team["gender"] == code],
+            live_ranges=[row for row in live_rows if row.get("gender") == code],
         )
         out = plot_race.HERE / "output" / f"race_{slug}_{today}.png"
         fig.savefig(out, dpi=120)
@@ -86,6 +87,9 @@ def run(today: date) -> None:
     added = plot_race.append_projections(plot_race.PROJECTIONS, today, projections)
     print(f"projections: {added} {today} -> {plot_race.PROJECTIONS}")
 
+    estimates_path = plot_race.HERE / "output" / f"estimates_{today}.csv"
+    estimates.write_estimates(live_rows, estimates_path)
+    print(f"estimates: {len(live_rows)} rows -> {estimates_path.name}")
     _print_estimates(live_rows)
     _refresh_match_data(events, today)
     if not on_court:
@@ -108,14 +112,18 @@ def _print_estimates(rows: list[dict]) -> None:
     for row in rows:
         grouped.setdefault((row["gender"], row["tournament"]), []).append(row)
     for (gender, tournament), teams in grouped.items():
-        pending = sum(1 for team in teams if team.get("points_pending"))
-        scored = len(teams) - pending
+        ranked = [team for team in teams if pd.notna(team.get("rank"))]
+        if not ranked:
+            print(f"out ({gender} {tournament}): no teams out yet")
+            continue
+        pending = sum(1 for team in ranked if team.get("points_pending"))
+        scored = len(ranked) - pending
         places: dict[int, int] = {}
-        for team in teams:
+        for team in ranked:
             places[int(team["rank"])] = places.get(int(team["rank"]), 0) + 1
         place_text = ", ".join(f"{place} x{n}" for place, n in sorted(places.items()))
-        kind = "points pending" if pending == len(teams) else f"{scored} estimated, {pending} pending"
-        print(f"out ({gender} {tournament}): {len(teams)} teams, places {place_text}, {kind}")
+        kind = "points pending" if pending == len(ranked) else f"{scored} estimated, {pending} pending"
+        print(f"out ({gender} {tournament}): {len(ranked)} teams, places {place_text}, {kind}")
 
 
 def _refresh_match_data(events, today: date) -> None:

@@ -187,9 +187,56 @@ def _roster_text(teams: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
+def total_with_live(existing: list[int], extra, best_n: int) -> int | None:
+    """Best-N total after adding one live result. A blank extra stays blank."""
+    if extra is None or (isinstance(extra, float) and pd.isna(extra)):
+        return None
+    return ranking._tiebreak_key([*existing, int(extra)], best_n)[0]
+
+
+def _existing_points(results: pd.DataFrame, team_key: str, today: date,
+                     tournament_no) -> list[int]:
+    """Counting points already on the board, without this live event."""
+    if results is None or results.empty or not team_key:
+        return []
+    sub = results[(results["team_key"] == team_key) & (results["date"].map(ranking._as_date) <= today)]
+    if tournament_no is not None and "tournament_no" in sub.columns and not sub.empty:
+        sub = sub[sub["tournament_no"].astype(int) != int(tournament_no)]
+    if sub.empty:
+        return []
+    return [int(points) for points in sub["points"] if pd.notna(points)]
+
+
+def _draw_live_ranges(ax, results: pd.DataFrame, live_ranges: list[dict], gender: str,
+                      today: date, best_n: int, color_of: dict) -> list[int]:
+    """Thin bar from the best-N floor to the best-N ceiling. Blank points are skipped."""
+    ys = []
+    drew = False
+    for row in live_ranges or []:
+        if row.get("gender") not in (None, gender):
+            continue
+        team = row.get("team_key")
+        if not team:
+            continue
+        existing = _existing_points(results, team, today, row.get("tournament_no"))
+        low = total_with_live(existing, row.get("floor_points"), best_n)
+        high = total_with_live(existing, row.get("ceiling_points"), best_n)
+        if low is None or high is None:
+            continue
+        colour = color_of.get(team, "0.35")
+        ax.plot([today, today], [low, high], color=colour, linewidth=1.15,
+                solid_capstyle="butt", zorder=4, label="_nolegend_")
+        ys.extend((low, high))
+        drew = True
+    if drew:
+        ax.plot([], [], color="0.2", linewidth=1.15, label="range during live event")
+    return ys
+
+
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
-                show_challenge: bool, playing: list[dict] | None = None) -> plt.Figure:
+                show_challenge: bool, playing: list[dict] | None = None,
+                live_ranges: list[dict] | None = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(22, 10))
     ax.set_axisbelow(True)
     ax.grid(True, color="0.9")
@@ -212,6 +259,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     dates = [d for d in ranking.window_dates(results, gender) if d <= today]
     cmap = plt.get_cmap("tab20")
     ys_all = []
+    color_of: dict[str, object] = {}
     single = len(dates) < 2
     for i, row in enumerate(show):
         if not dates:
@@ -232,6 +280,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         faded = projection.mode == "provisional" and _off_track(row)
         style = _style(row["status"], single, faded=faded)
         colour = cmap(i % 20)
+        color_of[row["team_key"]] = colour
         estimated = _latest_estimated(results, row["team_key"])
         if estimated and single:
             # The only point is not FIVB's official result yet.
@@ -247,6 +296,10 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
         ax.annotate(label, xy=(xs[-1], ys[-1]), xytext=(6, 0),
                     textcoords="offset points", fontsize=7, color=colour, va="center",
                     ha="left", annotation_clip=False)
+
+    ys_all.extend(_draw_live_ranges(
+        ax, results, live_ranges or [], gender, today, best_n, color_of,
+    ))
 
     on_court = [team for team in (playing or []) if team.get("gender") == gender]
     drawn = {row["team_key"] for row in show}
@@ -400,8 +453,14 @@ def main():
     if args.best_n < 1:
         parser.error("--best-n must be at least 1")
 
+    import estimates
+
     events = ranking.tournaments_in_window(rules.RANKING_POINTS_START, rules.RANKING_CUTOFF_WINDOW[1])
+    history = ranking.tournaments_in_window(date(2026, 1, 1), args.today)
+    catalogue = estimates.learn_catalogue(history, args.today)
     results = ranking.fetch_results(args.today, events, cutoff=args.cutoff)
+    live_rows = estimates.running_estimates(events, args.today, catalogue)
+    results = estimates.merge_results(results, live_rows)
     on_court = ranking.playing_now(args.today, events)
     quotas = ranking.load_continental_quotas() + ranking.worlds_quotas(results)
     table = ranking.standings(results, args.today, best_n=args.best_n, cutoff=args.cutoff,
@@ -415,7 +474,8 @@ def main():
         fig = plot_gender(gender=code, gender_name=slug, results=results, projection=proj,
                           events=events, quotas=quotas, today=args.today, best_n=args.best_n,
                           show_challenge=not args.no_challenge,
-                          playing=[team for team in on_court if team["gender"] == code])
+                          playing=[team for team in on_court if team["gender"] == code],
+                          live_ranges=[row for row in live_rows if row.get("gender") == code])
         out = HERE / "output" / f"race_{slug}_{args.today}.png"
         fig.savefig(out, dpi=120)
         plt.close(fig)

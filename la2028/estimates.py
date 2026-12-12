@@ -37,6 +37,25 @@ BEACH_ELITE_2026_V1 = {
         25: "pool 4th",
         33: "qualification-tournament losers",
     },
+    # Modified pool play: round 1 is seed 1 v 4 and seed 2 v 3. Winners play for
+    # 1st/2nd, losers for 3rd/4th. Pool 1st-3rd enter the 24-team playoff.
+    "draw": {
+        "qualification_round": "Round 1",
+        "qualification_loser_place": 33,
+        "pool_matches": 2,
+        "pool_fourth_place": 25,
+        "playoff": (
+            {"round": "Round of 24", "loser_place": 17, "advance_floor": 9},
+            {"round": "Round of 16", "loser_place": 9, "advance_floor": 5},
+            {"round": "Quarterfinals", "loser_place": 5, "advance_floor": 4},
+            {"round": "Semifinals", "open_floor": 4, "open_ceiling": 1,
+             "win_floor": 2, "win_ceiling": 1, "loss_floor": 4, "loss_ceiling": 3},
+            {"round": "Final 3rd Place", "open_floor": 4, "open_ceiling": 3,
+             "win_place": 3, "loss_place": 4},
+            {"round": "Final 1st Place", "open_floor": 2, "open_ceiling": 1,
+             "win_place": 1, "loss_place": 2},
+        ),
+    },
     "tournaments": (9582, 9583),
     # Round names and main-draw size of Itapema 2026. Same key as structure_key.
     "rounds": (
@@ -551,29 +570,251 @@ def learn_catalogue(events: pd.DataFrame, today: date) -> Catalogue:
     return catalogue
 
 
+def detect_format(matches: list[dict], teams: list[dict]) -> dict | None:
+    """The format definition for this draw, or None when the structure is unknown."""
+    if structure_key(matches, teams) == beach_elite_2026_v1_key():
+        return BEACH_ELITE_2026_V1
+    rounds = {str(match.get("roundName")) for match in matches if match.get("roundName")}
+    pools = {f"Pool {letter}" for letter in "ABCDEFGH"}
+    if pools <= rounds:
+        return BEACH_ELITE_2026_V1
+    return None
+
+
+def _sides(match: dict) -> tuple[int, int]:
+    try:
+        a = int(match.get("noTeamA") or 0)
+        b = int(match.get("noTeamB") or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+    return a, b
+
+
+def _positive_sides(match: dict) -> tuple[int, ...]:
+    return tuple(side for side in _sides(match) if side > 0)
+
+
+def _on(team: dict, *names: str) -> bool:
+    for name in names:
+        if team.get(name) in (1, True, "1"):
+            return True
+    return False
+
+
+def _playoff_places(team: int, matches: list[dict], playoff: tuple) -> tuple[int, int] | None:
+    """Floor and ceiling once a team has a playoff match. None if it has not."""
+    found: list[tuple[dict, dict]] = []
+    for spec in playoff:
+        for match in matches:
+            if str(match.get("roundName") or "") != spec["round"]:
+                continue
+            if team not in _positive_sides(match):
+                continue
+            found.append((spec, match))
+    if not found:
+        return None
+    spec, match = found[-1]
+    done, winner = _match_done(match)
+    if "win_place" in spec:
+        if not done:
+            return int(spec["open_floor"]), int(spec["open_ceiling"])
+        place = int(spec["win_place"] if winner == team else spec["loss_place"])
+        return place, place
+    if "win_floor" in spec:
+        if not done:
+            return int(spec["open_floor"]), int(spec["open_ceiling"])
+        if winner == team:
+            return int(spec["win_floor"]), int(spec["win_ceiling"])
+        return int(spec["loss_floor"]), int(spec["loss_ceiling"])
+    if not done:
+        return int(spec["loser_place"]), 1
+    if winner == team:
+        return int(spec["advance_floor"]), 1
+    place = int(spec["loser_place"])
+    return place, place
+
+
+def _pool_places(team: int, matches: list[dict], draw: dict) -> tuple[int, int] | None:
+    """Floor and ceiling from modified pool play. None if the team is not in a pool."""
+    mine = []
+    for match in matches:
+        if not str(match.get("roundName") or "").startswith("Pool "):
+            continue
+        if team not in _positive_sides(match):
+            continue
+        mine.append(match)
+    if not mine:
+        return None
+    wins = 0
+    played = 0
+    open_left = 0
+    for match in mine:
+        done, winner = _match_done(match)
+        if done:
+            played += 1
+            if winner == team:
+                wins += 1
+        else:
+            open_left += 1
+    target = int(draw["pool_matches"])
+    if played + open_left < target:
+        open_left += target - played - open_left
+    fourth = int(draw["pool_fourth_place"])
+    if wins == 0 and open_left == 0:
+        return fourth, fourth
+    if wins == 0:
+        # Losing the matches still left finishes the team 4th in the pool.
+        return fourth, 1
+    # One win is enough to avoid 4th. Losing the rest, then the first playoff match,
+    # is the worst finish still open.
+    return int(draw["playoff"][0]["loser_place"]), 1
+
+
+def live_places(matches: list[dict], teams: list[dict], fmt: dict | None = None) -> dict[int, dict]:
+    """Worst and best place still open for each team in a known format.
+
+    An unknown structure returns nothing: the caller keeps the place for teams
+    already out and leaves the range empty. A qualification loser who is also
+    in the main draw (a lucky loser) is scored from the main draw.
+    """
+    if fmt is None:
+        fmt = detect_format(matches, teams)
+    draw = None if not fmt else fmt.get("draw")
+    if not draw:
+        return {}
+    main_ids = set()
+    for team in teams:
+        number = team.get("no")
+        if number is None:
+            continue
+        if _on(team, "isInMainDraw", "IsInMainDraw"):
+            main_ids.add(int(number))
+    for match in matches:
+        name = str(match.get("roundName") or "")
+        if name.startswith("Pool ") or any(name == spec["round"] for spec in draw["playoff"]):
+            main_ids.update(_positive_sides(match))
+
+    places: dict[int, tuple[int, int]] = {}
+    qual_round = draw["qualification_round"]
+    qual_loser = int(draw["qualification_loser_place"])
+    for match in matches:
+        if str(match.get("roundName") or "") != qual_round:
+            continue
+        sides = _positive_sides(match)
+        done, winner = _match_done(match)
+        for team in sides:
+            if team in main_ids:
+                continue
+            if not done:
+                places[team] = (qual_loser, 1)
+            elif winner == team:
+                places[team] = (int(draw["pool_fourth_place"]), 1)
+            else:
+                places[team] = (qual_loser, qual_loser)
+
+    for team in main_ids:
+        pool = _pool_places(team, matches, draw)
+        playoff = _playoff_places(team, matches, draw["playoff"])
+        if pool is not None and pool[0] == pool[1] == int(draw["pool_fourth_place"]):
+            places[team] = pool
+        elif playoff is not None:
+            places[team] = playoff
+        elif pool is not None:
+            places[team] = pool
+        else:
+            # In the main draw, with no match yet. Losing every pool match is 4th.
+            places[team] = (int(draw["pool_fourth_place"]), 1)
+
+    for team in teams:
+        number = team.get("no")
+        if number is None:
+            continue
+        number = int(number)
+        if number in places or number in main_ids:
+            continue
+        if _on(team, "isInQualification", "IsInQualification"):
+            places[number] = (qual_loser, 1)
+
+    return {
+        team: {"floor_place": floor, "ceiling_place": ceiling, "finished": floor == ceiling}
+        for team, (floor, ceiling) in places.items()
+    }
+
+
+def _range_points(fmt: dict | None, place: int | None) -> int | None:
+    """Team points for a place. Blank unless that format's table is verified."""
+    if fmt is None or place is None or fmt.get("status") != "verified":
+        return None
+    return team_points(fmt).get(int(place))
+
+
+ESTIMATE_COLUMNS = [
+    "date", "tournament", "tournament_no", "gender", "team_key", "team_name", "noc",
+    "rank", "points", "floor_place", "ceiling_place", "floor_points", "ceiling_points",
+    "points_status", "player1", "player2",
+]
+
+
+def write_estimates(rows: list[dict], path: Path) -> None:
+    """Write the estimates table. Missing points stay blank, never zero."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame = pd.DataFrame(rows)
+    for column in ESTIMATE_COLUMNS:
+        if column not in frame.columns:
+            frame[column] = None
+    frame = frame.reindex(columns=ESTIMATE_COLUMNS)
+    frame.to_csv(path, index=False)
+
+
 def estimates_for_event(event, matches: list[dict], teams: list[dict],
                         catalogue: Catalogue, today: date) -> list[dict]:
-    """One row per team already out. `points` is None when no table matches."""
+    """One row per team in a running event.
+
+    Teams already out keep a place. A known format also fills floor_place and
+    ceiling_place for every team. Points for that range stay blank while the
+    format table is unverified, and are never stored as zero.
+    """
     import ranking
 
     key = structure_key(matches, teams)
+    fmt = detect_format(matches, teams)
+    outlook = live_places(matches, teams, fmt)
     by_no = {}
     for team in teams:
         if team.get("no") is None:
             continue
         by_no[int(team["no"])] = team
+    eliminated = {row["team"]: row for row in knocked_out(matches)}
+    team_ids = set(by_no) | set(eliminated) | set(outlook)
     rows = []
-    for out in knocked_out(matches):
-        learned = catalogue.place_for(key, out["phase"], out["won"])
-        place = learned if learned is not None else out["place"]
-        points = catalogue.points_for(key, place)
-        if points is None:
-            points = regulation_points(key, place)
-        team = by_no.get(out["team"], {})
+    for team_no in sorted(team_ids):
+        team = by_no.get(team_no, {})
+        out = eliminated.get(team_no)
+        span = outlook.get(team_no)
+        if out is None and span is None:
+            continue
         p1 = team.get("noPlayer1")
         p2 = team.get("noPlayer2")
         if p1 is None or p2 is None:
             continue
+        if span is not None and span["finished"]:
+            place = span["floor_place"]
+        elif out is not None:
+            learned = catalogue.place_for(key, out["phase"], out["won"])
+            place = learned if learned is not None else out["place"]
+        else:
+            place = None
+        points = None
+        if place is not None:
+            points = catalogue.points_for(key, place)
+            if points is None:
+                points = regulation_points(key, place)
+        floor = None if span is None else span["floor_place"]
+        ceiling = None if span is None else span["ceiling_place"]
+        if fmt is None:
+            floor = ceiling = None
+        floor_points = _range_points(fmt, floor)
+        ceiling_points = _range_points(fmt, ceiling)
         row = ranking.result_row(
             on=today,
             tournament=getattr(event, "name", "") or "",
@@ -589,7 +830,17 @@ def estimates_for_event(event, matches: list[dict], teams: list[dict],
         )
         row["points"] = None if points is None else int(points)
         row["estimated"] = points is not None
-        row["points_pending"] = points is None
+        row["points_pending"] = place is not None and points is None
+        row["floor_place"] = floor
+        row["ceiling_place"] = ceiling
+        row["floor_points"] = floor_points
+        row["ceiling_points"] = ceiling_points
+        if fmt is None:
+            row["points_status"] = None
+        elif fmt.get("status") == "verified":
+            row["points_status"] = "verified"
+        else:
+            row["points_status"] = "unverified"
         rows.append(row)
     return rows
 

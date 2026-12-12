@@ -180,6 +180,8 @@ def test_unknown_structure_records_the_place_only():
     assert by_name["R240"]["rank"] == 17
     assert by_name["R240"]["points"] is None
     assert by_name["R240"]["points_pending"] is True
+    assert by_name["R240"]["floor_place"] is None
+    assert by_name["R240"]["ceiling_place"] is None
     assert by_name["Qual0"]["rank"] == 25
     assert by_name["Qual0"]["points"] is None
 
@@ -296,6 +298,107 @@ def test_a_vis_mismatch_keeps_the_regulations_table_unused(tmp_path, monkeypatch
     assert estimates.regulation_points(
         estimates.beach_elite_2026_v1_key(), 17, cache_dir=tmp_path,
     ) is None
+
+
+def _elite_matches(real):
+    """Real matches plus the other Beach Elite rounds, so the format is recognised."""
+    present = {row["roundName"] for row in real}
+    rows = list(real)
+    number = 100
+    for name in estimates.BEACH_ELITE_2026_V1["rounds"]:
+        if name in present:
+            continue
+        rows.append(_match(number, name, 0, 0, 0, 0, status=1))
+        number += 1
+    return rows
+
+
+def _elite_teams(*numbers):
+    teams = [_team(number, number * 2, number * 2 + 1, f"T{number}", main=1) for number in numbers]
+    seen = set(numbers)
+    pad = 50
+    while len(teams) < 32:
+        while pad in seen:
+            pad += 1
+        teams.append(_team(pad, pad * 2, pad * 2 + 1, f"Pad{pad}", main=1))
+        seen.add(pad)
+        pad += 1
+    return teams
+
+
+def _pool_a_underway():
+    """Team 1 has won its opening match. Team 2 has lost it. Placement matches are open."""
+    return [
+        _match(1, "Pool A", 1, 2, 2, 0),
+        _match(2, "Pool A", 3, 4, 2, 0),
+        _match(17, "Pool A", 1, 3, 0, 0, status=1),
+        _match(18, "Pool A", 2, 4, 0, 0, status=1),
+    ]
+
+
+def test_one_pool_win_floors_at_17():
+    places = estimates.live_places(_pool_a_underway(), [], estimates.BEACH_ELITE_2026_V1)
+    assert places[1]["floor_place"] == 17
+    assert places[1]["ceiling_place"] == 1
+
+
+def test_a_first_pool_loss_floors_at_25_with_the_title_still_open():
+    places = estimates.live_places(_pool_a_underway(), [], estimates.BEACH_ELITE_2026_V1)
+    assert places[2]["floor_place"] == 25
+    assert places[2]["ceiling_place"] == 1
+
+
+def test_a_finished_team_has_the_same_floor_and_ceiling():
+    matches = [
+        _match(3, "Pool B", 5, 6, 2, 0),
+        _match(4, "Pool B", 7, 8, 2, 0),
+        _match(19, "Pool B", 5, 7, 2, 0),
+        _match(20, "Pool B", 6, 8, 2, 0),
+    ]
+    places = estimates.live_places(matches, [], estimates.BEACH_ELITE_2026_V1)
+    assert places[8]["floor_place"] == 25
+    assert places[8]["ceiling_place"] == 25
+    assert places[8]["finished"] is True
+
+
+def test_a_lucky_loser_uses_the_main_draw_without_error():
+    matches = _pool_a_underway() + [_match(1, "Round 1", 10, 2, 2, 0)]
+    places = estimates.live_places(matches, [], estimates.BEACH_ELITE_2026_V1)
+    assert places[2]["floor_place"] == 25
+    assert places[2]["ceiling_place"] == 1
+
+
+def test_unverified_table_fills_places_and_leaves_points_blank(tmp_path, monkeypatch):
+    matches = _elite_matches(_pool_a_underway())
+    teams = _elite_teams(1, 2, 3, 4)
+    event = pd.Series({"no": 9582, "name": "Beach Elite Itapema", "gender": "M", "type": 51})
+    rows = estimates.estimates_for_event(event, matches, teams, estimates.Catalogue(), date(2026, 12, 11))
+    by_name = {row["team_name"]: row for row in rows}
+    winner = by_name["T1"]
+    assert winner["floor_place"] == 17
+    assert winner["ceiling_place"] == 1
+    assert winner["floor_points"] is None
+    assert winner["ceiling_points"] is None
+    assert winner["points"] is None
+    assert winner["points_status"] == "unverified"
+    path = tmp_path / "estimates.csv"
+    estimates.write_estimates(rows, path)
+    stored = pd.read_csv(path)
+    saved = stored[stored["team_name"] == "T1"].iloc[0]
+    assert int(saved["floor_place"]) == 17
+    assert int(saved["ceiling_place"]) == 1
+    assert pd.isna(saved["floor_points"])
+    assert pd.isna(saved["ceiling_points"])
+    assert pd.isna(saved["points"])
+
+    monkeypatch.setitem(estimates.BEACH_ELITE_2026_V1, "status", "verified")
+    verified = estimates.estimates_for_event(
+        event, matches, teams, estimates.Catalogue(), date(2026, 12, 11),
+    )
+    again = {row["team_name"]: row for row in verified}["T1"]
+    assert again["points_status"] == "verified"
+    assert again["floor_points"] == 390
+    assert again["ceiling_points"] == 1200
 
 
 def test_cached_itapema_points_match_the_table_or_stay_unused():

@@ -52,6 +52,38 @@ def test_empty_race_saves(tmp_path):
     assert "A/B (BRA)" in text2
 
 
+def test_live_range_uses_best_n_and_draws_only_when_points_are_filled():
+    assert plot_race.total_with_live([1000] * 12, 390, 12) == 12000
+    assert plot_race.total_with_live([1000] * 12, 2000, 12) == 13000
+    assert plot_race.total_with_live([], None, 12) is None
+    today = START + timedelta(days=30)
+    rows = [_row(1, 2, "Live", "BRA", 100, gender="M")]
+    table = ranking.standings(pd.DataFrame(rows), today, min_events=1, min_events_mode="strict")
+    proj = ranking.project(table, [], gender="M", as_of=today, places=1, min_events_mode="strict")
+    fig = plot_race.plot_gender(
+        gender="M", gender_name="men", results=pd.DataFrame(rows), projection=proj,
+        events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
+        live_ranges=[{
+            "gender": "M", "team_key": ranking.team_key(1, 2), "tournament_no": 999,
+            "floor_points": 390, "ceiling_points": 1200,
+        }],
+    )
+    labels = [line.get_label() for line in fig.axes[0].lines]
+    assert "range during live event" in labels
+    bars = [line.get_ydata() for line in fig.axes[0].lines if list(line.get_ydata()) == [490, 1300]]
+    assert bars
+
+    blank = plot_race.plot_gender(
+        gender="M", gender_name="men", results=pd.DataFrame(rows), projection=proj,
+        events=pd.DataFrame(), quotas=[], today=today, best_n=12, show_challenge=False,
+        live_ranges=[{
+            "gender": "M", "team_key": ranking.team_key(1, 2), "tournament_no": 999,
+            "floor_points": None, "ceiling_points": None,
+        }],
+    )
+    assert "range during live event" not in [line.get_label() for line in blank.axes[0].lines]
+
+
 def test_cut_line_and_styles_come_from_the_rules():
     today = START + timedelta(days=30)
     rows = [

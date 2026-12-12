@@ -89,10 +89,15 @@ drop the header for those). Public but undocumented: cache responses and keep re
 1. Best-N cap on results? The LA28 PDF does not say. Paris used best 12. [configurable, default 12;
    validate against FIVB's ranking once published]
 2. Continental champions: from VIS or a hand-written list? [hand-written CSV `la2028/data/continental_champions.csv`]
-3. Live projection during an event from the bracket? [yes for teams already out:
-   place from the round they lost, points only when a finished event has the same
-   round names and main-draw size. Otherwise the place is kept and points stay
-   empty. Official rank and points replace the estimate when the draw is final.]
+3. Live projection during an event from the bracket? [yes. A known format gives
+   each team a floor (lose every match still left) and a ceiling (best place still
+   open; 1 while a main-draw team can win the event, and 1 for a qualification team
+   only while it can still reach the main draw). A finished team has floor = ceiling
+   = its place. Points for those places are filled only when that format's table is
+   verified. beach_elite_2026_v1 is unverified, so the places are filled and the
+   points stay blank. An unknown structure still records a place for teams already
+   out, with no floor or ceiling. Official rank and points replace the estimate
+   when the draw is final.]
 4. Does the Beach World Series (VIS type 3) count? The LA28 PDF (p3-4) names only the
    World Championships and Beach Pro Tour Elite and Challenge. VIS lists Beach World
    Series Dubai, 20-24 Jan 2027 (tournaments 9584 men / 9585 women), as type 3.
