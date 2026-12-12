@@ -10,7 +10,12 @@ plots, and appends today's projection if that date is not already stored.
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import date
+from pathlib import Path
+
+# `python la2028/update.py` from the repo root. The modules live in this directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import matplotlib
 matplotlib.use("Agg")

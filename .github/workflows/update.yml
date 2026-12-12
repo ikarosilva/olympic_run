@@ -1,0 +1,65 @@
+# Rebuild the LA28 outputs and keep them as an artifact. Does not publish.
+name: LA28 update
+
+on:
+  schedule:
+    # 06:17 UTC every day. Off-peak, and not at minute 0.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: la28-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the branch this run is on
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Restore the VIS cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: la2028/data/cache
+          key: vis-${{ github.run_id }}
+          restore-keys: |
+            vis-
+
+      - name: Install the pipeline
+        run: python -m pip install --require-hashes -r requirements.txt
+
+      - name: Install test and audit tools
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Audit requirements.txt
+        run: pip-audit -r requirements.txt
+
+      - name: Test
+        run: python -m pytest la2028/tests
+
+      - name: Rebuild the LA28 outputs
+        run: python la2028/update.py
+
+      - name: Name the artifact
+        id: stamp
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: la28-output-${{ steps.stamp.outputs.day }}
+          path: la2028/output/
+          retention-days: 14
+          if-no-files-found: error

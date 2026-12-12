@@ -16,6 +16,13 @@ Rule constants already coded in `la2028/rules.py`.
 - FIVB has not published an LA28 Olympic Ranking yet (`GetBeachOlympicSelectionRanking` returns nothing
   for dates after June 2024). We compute our own from event results.
 
+## Branches
+
+`LA2028` is the working branch. `main` is what the scheduled workflow runs.
+`PAR2024` stays at the Paris 2024 commit and is not updated by this work.
+After a task's tests pass, fast-forward `main` to `LA2028` with
+`git merge --ff-only`. Never force-push. If the fast-forward fails, stop.
+
 ## Qualification format (per gender, 24 teams)
 
 | Route | Places | When |
@@ -166,11 +173,46 @@ have no single published court coordinate, and the two Europe stops are still TB
 those rows stay blank. Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
 (https://open-meteo.com/).
 
-## Deployment (TODO: decided 11 Dec 2026, not started)
+## Deployment (Pages not started; build-only workflow is in place)
 
 Decision: publish the plots on GitHub Pages, updated automatically by a scheduled
 GitHub Actions workflow. Making anything public is decided later; until then
-nothing is published.
+nothing is published. GitHub Pages is not enabled. The repo stays private.
+
+### Build-only workflow
+
+`.github/workflows/update.yml` rebuilds the LA28 outputs and uploads them as a
+downloadable artifact. It does not publish, does not push commits, and does not
+need a secret.
+
+- Schedule: 06:17 UTC every day (`17 6 * * *`). Off-peak, and not at minute 0.
+  Scheduled runs use the default branch, which is `main`.
+- Manual run: Actions tab -> "LA28 update" -> Run workflow. Pick branch `main`.
+- What a run does: check out that branch, install `requirements.txt` then
+  `requirements-dev.txt` with `pip install --require-hashes`, run `pip-audit`
+  on `requirements.txt`, run `pytest la2028/tests`, run `python la2028/update.py`,
+  upload `la2028/output/` as `la28-output-<YYYY-MM-DD>` kept for 14 days.
+- Python is 3.12, the version named in the lock files. Runner is `ubuntu-latest`.
+- VIS responses are cached in `la2028/data/cache/` between runs and saved again
+  at the end of each run. One run per day. No retry loop. A missing event stays
+  missing. A failure of the whole calendar request, the audit, or the tests
+  fails the run.
+- Permissions on the workflow: `contents: read` only.
+
+What to look for in the first manual run: the audit and pytest steps are green,
+`python la2028/update.py` exits 0, and the run's Artifacts section has
+`la28-output-<date>` containing the race plots, the timeline, and the estimates
+CSV. A red audit step means `pip-audit` found a vulnerability. A red update step
+means VIS or the plot failed for a reason other than one missing event.
+
+Owner-only settings to check (not changed from here):
+
+- Settings -> Actions -> General -> Workflow permissions: "Read repository contents".
+- Settings -> Actions -> General -> Fork pull request workflows: "Require approval for all external contributors".
+- Settings -> Collaborators: nobody but the owner.
+- Settings -> GitHub Apps: only the apps in use.
+
+Branch protection and Pages on a private repo need GitHub Pro. Neither is turned on.
 
 Facts to keep in mind:
 - A Pages site is public to anyone with the link, even when built from a private

@@ -212,7 +212,11 @@ def fetch_results(today: date, tournaments: pd.DataFrame | None = None, *,
         end = _as_date(event.end)
         if end < rs.window_start or end >= cutoff or end > today:
             continue
-        teams = vis.team_results(event.no, finished=end < today)
+        teams = vis.read_or_skip(
+            f"results {event.gender} {event.no}", vis.team_results, event.no, finished=end < today,
+        )
+        if teams is None:
+            continue
         finished = event_is_finished(getattr(event, "status", None), teams)
         if progress:
             print(f"  {event.gender} {event.no} {end} status={event.status} "
@@ -282,8 +286,10 @@ def playing_now(today: date, tournaments: pd.DataFrame | None = None) -> list[di
                 continue
         if end < rs.window_start or end >= rs.cutoff:
             continue
-        teams = vis.team_results(int(event.no), finished=False)
-        if event_is_finished(getattr(event, "status", None), teams):
+        teams = vis.read_or_skip(
+            f"playing {event.gender} {event.no}", vis.team_results, int(event.no), finished=False,
+        )
+        if teams is None or event_is_finished(getattr(event, "status", None), teams):
             continue
         for team in teams:
             if _pick(team, "isInMainDraw", "IsInMainDraw") not in (1, True, "1"):

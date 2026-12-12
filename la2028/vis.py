@@ -50,6 +50,19 @@ def request_json(xml_request: str, timeout: int = 30) -> dict:
     return r.json()
 
 
+def read_or_skip(label: str, fn, *args, **kwargs):
+    """One VIS read. A network or payload failure is printed and returned as None.
+
+    An empty successful response is not a failure. The caller leaves that
+    event missing. There is no retry.
+    """
+    try:
+        return fn(*args, **kwargs)
+    except (requests.RequestException, RuntimeError) as exc:
+        print(f"{label}: {type(exc).__name__}: {exc}", flush=True)
+        return None
+
+
 def request_xml(xml_request: str, timeout: int = 60) -> str:
     """VIS request that must stay XML.
 

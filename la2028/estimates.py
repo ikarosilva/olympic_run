@@ -561,10 +561,14 @@ def learn_catalogue(events: pd.DataFrame, today: date) -> Catalogue:
         end = ranking._as_date(event.end)
         if end > today:
             continue
-        teams = vis.team_results(int(event.no), finished=end < today)
-        if not ranking.event_is_finished(getattr(event, "status", None), teams):
+        teams = vis.read_or_skip(
+            f"catalogue {event.no}", vis.team_results, int(event.no), finished=end < today,
+        )
+        if teams is None or not ranking.event_is_finished(getattr(event, "status", None), teams):
             continue
-        matches = vis.match_list(int(event.no), finished=True)
+        matches = vis.read_or_skip(
+            f"catalogue matches {event.no}", vis.match_list, int(event.no), finished=True,
+        )
         if matches:
             catalogue.add(matches, teams)
     return catalogue
@@ -866,10 +870,16 @@ def running_estimates(events: pd.DataFrame, today: date, catalogue: Catalogue) -
         # A past end date is left to the official result. The cut-off is exclusive.
         if end < ruleset.window_start or end >= ruleset.cutoff or end < today:
             continue
-        teams = vis.team_results(int(event.no), finished=False)
-        if ranking.event_is_finished(getattr(event, "status", None), teams):
+        teams = vis.read_or_skip(
+            f"estimates {event.no}", vis.team_results, int(event.no), finished=False,
+        )
+        if teams is None or ranking.event_is_finished(getattr(event, "status", None), teams):
             continue
-        matches = vis.match_list(int(event.no), finished=False)
+        matches = vis.read_or_skip(
+            f"estimates matches {event.no}", vis.match_list, int(event.no), finished=False,
+        )
+        if matches is None:
+            continue
         rows.extend(estimates_for_event(event, matches, teams, catalogue, today))
     return rows
 

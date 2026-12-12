@@ -106,6 +106,27 @@ def test_finished_when_status_is_7_or_the_main_draw_is_complete():
     assert not ranking.event_is_finished(None, [])
 
 
+def test_one_unreadable_event_stays_missing(monkeypatch, capsys):
+    import requests
+
+    def fake(no, finished=False):
+        if int(no) == 1:
+            raise requests.ConnectionError("down")
+        return [{"name": "A/B", "rank": 1, "earnedPointsTeam": 50,
+                 "noPlayer1": 1, "noPlayer2": 2, "federationCode": "BRA", "isInMainDraw": 1}]
+
+    monkeypatch.setattr(vis, "team_results", fake)
+    cal = pd.DataFrame([
+        {"no": 1, "name": "Gone", "type": 51, "gender": "W",
+         "end": date(2026, 12, 1), "status": 7},
+        {"no": 2, "name": "Kept", "type": 51, "gender": "W",
+         "end": date(2026, 12, 2), "status": 7},
+    ])
+    frame = ranking.fetch_results(date(2026, 12, 3), cal)
+    assert list(frame["tournament"]) == ["Kept"]
+    assert "results W 1" in capsys.readouterr().out
+
+
 def test_fetch_results_sorts_player_ids(monkeypatch):
     def fake(no, finished=False):
         assert no == 77 and finished is True
