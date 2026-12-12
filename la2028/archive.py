@@ -1,8 +1,10 @@
 """Append-only archive of finished events, plus a live folder and a SQLite build.
 
-A finished event (VIS status 7 Finished, 8 PaymentPending, or 9 Paid, and every
-main-draw team has a place) is written once under
-la2028/data/archive/<tournament_no>/ and then left alone.
+A finished counting event whose main draw starts on or after 1 Dec 2026 is
+written once under la2028/data/archive/<tournament_no>/ and then left alone.
+Men and women of the same stop are written together, and only once both draws
+are finished (VIS status 7 Finished, 8 PaymentPending, or 9 Paid, and every
+main-draw team has a place).
 A later run that would produce different bytes prints a warning and does not
 rewrite the files. A running event is written to la2028/output/live/ instead,
 which is not committed.
@@ -55,8 +57,20 @@ TOURNAMENT_COLUMNS = [
 ]
 TEAMS_COLUMNS = [
     "tournament_no", "team_key", "player1_id", "player2_id", "team_name", "noc",
-    "seed", "final_place", "vis_points", "est_points", "est_status",
+    "entry_status", "seed", "final_place", "vis_points", "est_points", "est_status",
 ]
+# Main-draw start. Earlier events are before the race and are not stored.
+ARCHIVE_START = date(2026, 12, 1)
+# Beach Elite, Challenge, World Series, World Championships, BPT Finals. Not Futures.
+ARCHIVE_TYPES = (
+    vis.TYPE_WORLD_SERIES,
+    vis.TYPE_WORLD_CHAMPS,
+    vis.TYPE_BEACH_ELITE,
+    vis.TYPE_CHALLENGE,
+    vis.TYPE_BPT_FINALS,
+)
+# BeachTeamStatus: 1 Deleted, 2 Withdrawn, 3 WithdrawnWithMedicalCert.
+_WITHDRAWN_STATUS = {1, 2, 3}
 MATCH_COLUMNS = [
     "tournament_no", "match_no", "round", "phase", "team_a_key", "team_b_key",
     "winner_key", "sets_a", "sets_b", "start_time_utc", "start_time_local",
@@ -246,16 +260,57 @@ def build_tournament(info: dict, venue: dict | None) -> list[dict]:
     }]
 
 
+def _flag(team: dict, *names: str) -> bool:
+    for name in names:
+        if team.get(name) in (1, "1", True):
+            return True
+    return False
+
+
+def _status_code(team: dict):
+    raw = team.get("status", team.get("Status"))
+    if _blank(raw):
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        text = str(raw).replace(" ", "").lower()
+        named = {
+            "deleted": 1,
+            "withdrawn": 2,
+            "withdrawnwithmedicalcert": 3,
+        }
+        return named.get(text)
+
+
+def entry_status(team: dict) -> str:
+    """How the team entered, from the VIS team list.
+
+    Status 2 (Withdrawn) and 3 (WithdrawnWithMedicalCert), and 1 (Deleted),
+    are withdrawn. IsInMainDraw is main_draw, including a qualifier who
+    reached the main draw. IsInQualification without the main draw is
+    qualification. IsInReserve, or neither draw flag, is reserve.
+    """
+    if _status_code(team) in _WITHDRAWN_STATUS:
+        return "withdrawn"
+    if _flag(team, "isInMainDraw", "IsInMainDraw"):
+        return "main_draw"
+    if _flag(team, "isInQualification", "IsInQualification"):
+        return "qualification"
+    return "reserve"
+
+
 def build_teams(number: int, teams: list[dict]) -> list[dict]:
     rows = []
     for team in teams:
         key = _team_key(team.get("noPlayer1"), team.get("noPlayer2"))
         if not key:
             continue
-        place = _positive_int(team.get("rank"))
+        status = entry_status(team)
+        place = "" if status in ("reserve", "withdrawn") else _positive_int(team.get("rank"))
         vis_points = _positive_int(team.get("earnedPointsTeam"))
         est_points, est_status = ("", "")
-        if vis_points == "":
+        if vis_points == "" and place != "":
             est_points, est_status = _estimate(number, place)
         player1, player2 = (int(part) for part in key.split("-"))
         rows.append({
@@ -265,6 +320,7 @@ def build_teams(number: int, teams: list[dict]) -> list[dict]:
             "player2_id": player2,
             "team_name": str(team.get("name") or "").strip(),
             "noc": str(team.get("federationCode") or "").strip(),
+            "entry_status": status,
             "seed": "",
             "final_place": place,
             "vis_points": vis_points,
@@ -726,23 +782,52 @@ def _sql_cell(value: str):
         return value
 
 
-def update_event(event, today: date, venues: pd.DataFrame | None = None, *,
-                 archive_root: Path | None = None, live_root: Path | None = None) -> str:
-    """Freeze a finished event, or refresh the live folder. Never rewrites a frozen file."""
-    number = int(event.no)
-    venues = weather.load_venues() if venues is None else venues
-    finished_flag = ranking._as_date(event.end) < today
+def _event_attr(event, name: str):
+    if isinstance(event, dict):
+        return event.get(name)
+    return getattr(event, name, None)
+
+
+def in_archive_scope(event) -> bool:
+    """Counting events whose main draw starts on or after 1 Dec 2026."""
+    try:
+        kind = int(_event_attr(event, "type"))
+    except (TypeError, ValueError):
+        return False
+    if kind not in ARCHIVE_TYPES:
+        return False
+    start = _event_attr(event, "start")
+    if start is None or (isinstance(start, float) and pd.isna(start)):
+        return False
+    try:
+        return ranking._as_date(start) >= ARCHIVE_START
+    except (TypeError, ValueError):
+        return False
+
+
+def pair_key(event) -> tuple:
+    """Men and women of one stop share the name, the main-draw start, and the type."""
+    name = " ".join(str(_event_attr(event, "name") or "").split()).casefold()
+    start = ranking._as_date(_event_attr(event, "start")).isoformat()
+    return (name, start, int(_event_attr(event, "type")))
+
+
+def _load_tables(event, today: date, venues: pd.DataFrame):
+    """Fetch one draw and build its tables. The second value is whether the draw is finished."""
+    number = int(_event_attr(event, "no"))
+    end = ranking._as_date(_event_attr(event, "end"))
+    finished_flag = end < today
     teams = vis.team_results(number, finished=finished_flag)
     matches = vis.match_list(number, finished=finished_flag)
     info = {
         "no": number,
-        "name": getattr(event, "name", "") or "",
-        "type": int(event.type),
-        "gender": getattr(event, "gender", ""),
-        "status": getattr(event, "status", ""),
-        "start": getattr(event, "start", ""),
-        "end": getattr(event, "end", ""),
-        "countryCode": getattr(event, "country", "") or "",
+        "name": _event_attr(event, "name") or "",
+        "type": int(_event_attr(event, "type")),
+        "gender": _event_attr(event, "gender") or "",
+        "status": _event_attr(event, "status") if _event_attr(event, "status") is not None else "",
+        "start": _event_attr(event, "start") or "",
+        "end": _event_attr(event, "end") or "",
+        "countryCode": _event_attr(event, "country") or "",
     }
     try:
         stat_rows = vis.statistics(number, finished=finished_flag)
@@ -764,7 +849,12 @@ def update_event(event, today: date, venues: pd.DataFrame | None = None, *,
             except requests_error():
                 payload = _cached_hourly(number, matches, venue)
     tables = assemble(number, info, teams, matches, players, team_frame, payload, venue)
-    if finished_event(info["status"], teams):
+    return tables, finished_event(info["status"], teams)
+
+
+def _store(number: int, tables: dict, today: date, *, freeze_now: bool,
+           archive_root: Path | None, live_root: Path | None) -> str:
+    if freeze_now:
         changed = differences(number, tables, archive_root)
         if is_frozen(number, archive_root):
             if changed:
@@ -775,6 +865,46 @@ def update_event(event, today: date, venues: pd.DataFrame | None = None, *,
         return f"archive {number}: froze"
     dest = write_live(number, tables, live_root)
     return f"live {number} -> {dest.name}"
+
+
+def update_events(events, today: date, venues: pd.DataFrame | None = None, *,
+                  archive_root: Path | None = None, live_root: Path | None = None) -> list[str]:
+    """Freeze a stop only when both genders are finished. Otherwise refresh live copies.
+
+    An event before 1 Dec 2026, or a type that does not count, is ignored.
+    """
+    venues = weather.load_venues() if venues is None else venues
+    groups: dict[tuple, list] = {}
+    for event in events:
+        if not in_archive_scope(event):
+            continue
+        start = ranking._as_date(_event_attr(event, "start"))
+        if start > today:
+            continue
+        groups.setdefault(pair_key(event), []).append(event)
+    lines = []
+    for group in groups.values():
+        loaded = []
+        failed = False
+        for event in group:
+            number = int(_event_attr(event, "no"))
+            try:
+                loaded.append((event, *_load_tables(event, today, venues)))
+            except requests_error() as exc:
+                gender = _event_attr(event, "gender")
+                lines.append(f"archive {gender} {number}: {type(exc).__name__}: {exc}")
+                failed = True
+                break
+        if failed or not loaded:
+            continue
+        genders = {str(_event_attr(event, "gender")) for event, _tables, _done in loaded}
+        ready = "M" in genders and "W" in genders and all(done for _event, _tables, done in loaded)
+        for event, tables, _done in loaded:
+            lines.append(_store(
+                int(_event_attr(event, "no")), tables, today, freeze_now=ready,
+                archive_root=archive_root, live_root=live_root,
+            ))
+    return lines
 
 
 def requests_error():

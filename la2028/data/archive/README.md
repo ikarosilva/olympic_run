@@ -1,10 +1,12 @@
 # Event archive
 
-Finished events are stored here once and then left alone. A later run does not rewrite a folder. `manifest.csv` records when each folder was frozen, how many rows each table has, the source, and the sha256 of the file. A test checks that the files still match those hashes.
+Finished counting events are stored here once and then left alone. The main draw must start on or after 1 Dec 2026. Beach Elite, Challenge, World Series, World Championships and BPT Finals are stored, both genders, and only once both draws of that stop are finished. Futures are not stored. A later run does not rewrite a folder. `manifest.csv` records when each folder was frozen, how many rows each table has, the source, and the sha256 of the file. A test checks that the files still match those hashes.
+
+Itapema (9582 men, 9583 women) is the first stop. Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 started before 1 Dec 2026 and were men only, so they are not in this archive. Those four can be rebuilt from VIS if they are ever needed.
 
 A running event is written to `la2028/output/live/<tournament_no>/` with the same tables. That folder is not committed. Each run builds `la2028/output/olympic_run.sqlite` from this archive plus the live folder (same table names). The SQLite file is not committed. It is included in the daily artifact.
 
-An event is written here only when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place. Status 9 is the state after PaymentPending. Adelaide 2025 (8137) is stored as 9. Missing values are blank. A blank is not a zero.
+An event is written here only when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place, and the other gender of the same stop is finished too. Status 9 is the state after PaymentPending. Missing values are blank. A blank is not a zero.
 
 CSV rows are sorted. Column order is fixed. Times inside these files are UTC. There is no fetch timestamp.
 
@@ -43,8 +45,9 @@ One row per team that has both player ids. Source: VIS `GetBeachTeamList`.
 | player2_id | VIS player number | Higher id |
 | team_name | | |
 | noc | | Federation code as VIS published it |
+| entry_status | | `main_draw` when `IsInMainDraw` is set, including a qualifier who reached the main draw. `qualification` when `IsInQualification` is set and the team is not in the main draw. `reserve` when `IsInReserve` is set, or neither draw flag is set. `withdrawn` when `Status` is 1 (Deleted), 2 (Withdrawn), or 3 (WithdrawnWithMedicalCert) |
 | seed | | Blank. The stored team request does not include a seed |
-| final_place | place | VIS rank. Blank when missing. A rank of 0 is stored as blank |
+| final_place | place | VIS rank. Blank when missing, and always blank for `reserve` and `withdrawn`. A rank of 0 is stored as blank |
 | vis_points | team points | Official `EarnedPointsTeam` when it is a positive integer. Blank until then. Zero is not treated as official |
 | est_points | team points | Estimate when `vis_points` is blank and a points table applies. Otherwise blank |
 | est_status | | `unverified` when `est_points` is filled from the Beach Elite table. Otherwise blank |
@@ -137,7 +140,11 @@ SELECT
 FROM sides s
 JOIN match_weather w
   ON w.tournament_no = s.tournament_no AND w.match_no = s.match_no
-WHERE w.temperature_c IS NOT NULL AND s.winner_key IS NOT NULL
+JOIN teams t
+  ON t.tournament_no = s.tournament_no AND t.team_key = s.team_key
+WHERE w.temperature_c IS NOT NULL
+  AND s.winner_key IS NOT NULL
+  AND t.entry_status IN ('main_draw', 'qualification')
 GROUP BY s.team_key, temperature_band_c
 ORDER BY s.team_key, temperature_band_c;
 ```

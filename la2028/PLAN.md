@@ -181,9 +181,10 @@ modelled WBGT (`wbgt`, labelled "modelled WBGT (Liljegren 2008, via thermofeel)"
 `natural_wet_bulb_c` and `globe_c`. `wbgt_status` is `computed` or the reason it was not
 (for example `missing input`). `la2028/plot_weather.py` draws a timeline per event and an
 exploratory comparison of serve faults and attack efficiency against wind and WBGT.
-Those scatters are small samples, not a result. Finished events are in the archive
-(Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960, Hamburg 2026 9229).
-Itapema (9582, 9583) is live until the event is finished.
+Those scatters are small samples, not a result. The archive starts with Itapema
+(9582 men, 9583 women), once both draws are finished. Doha Finals 7575, Adelaide
+Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 started before 1 Dec 2026
+and were men only, so they are not stored.
 Dubai, João Pessoa, Saquarema, Ostrava, Hamburg 2027 and the 2027 World Championships
 have no single published court coordinate, and the two Europe stops are still TBA, so
 those rows stay blank. Licence: CC BY 4.0. Attribution: Weather data by Open-Meteo.com
@@ -193,7 +194,11 @@ those rows stay blank. Licence: CC BY 4.0. Attribution: Weather data by Open-Met
 
 Finished events are stored once under `la2028/data/archive/<tournament_no>/` and then left alone. A later run that would change a frozen file prints `warning: frozen tournament <no> would change (...); left as stored` and does not rewrite it. A running event goes to `la2028/output/live/` (not committed). Each run rebuilds `la2028/output/olympic_run.sqlite` from the archive plus the live folder. That file is not committed; it is inside the daily artifact because the workflow uploads `la2028/output/`.
 
-An event is finished when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place. Status 9 is the state after PaymentPending, so the draw is done. Adelaide 2025 (8137) is stored as 9. Itapema (9582, 9583) stays live until it reaches one of those statuses with complete places. Futures (type 53) are not stored.
+The archive keeps every finished counting event (Beach Elite, Challenge, World Series, World Championships, BPT Finals) whose main draw starts on or after 1 Dec 2026, both genders. A stop is frozen only when both draws are finished. Itapema (9582 men, 9583 women) is the first. An event that starts before that date is never stored. Futures (type 53) are not stored. Doha Finals 7575, Adelaide Worlds 8137, Bhubaneswar 8960 and Hamburg 2026 9229 can be rebuilt from VIS if they are needed; they are not in this archive.
+
+An event is finished when VIS status is 7 (Finished), 8 (PaymentPending), or 9 (Paid) and every main-draw team has a place. Status 9 is the state after PaymentPending, so the draw is done. Itapema stays live until both draws reach one of those statuses with complete places.
+
+`teams.csv` has `entry_status`: `main_draw` (`IsInMainDraw`), `qualification` (`IsInQualification` and not the main draw), `reserve` (`IsInReserve`, or neither draw flag), `withdrawn` (`Status` 1 Deleted, 2 Withdrawn, or 3 WithdrawnWithMedicalCert). `final_place` is blank for reserve and withdrawn.
 
 `la2028/data/archive/manifest.csv` records the freeze date, row counts, source, and a sha256 of each file. `archive.verify()` checks the files still match. Tables, units, time zones, and the example win-rate query are in `la2028/data/archive/README.md`. Weather data by Open-Meteo.com (CC BY 4.0).
 

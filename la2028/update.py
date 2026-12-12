@@ -153,24 +153,11 @@ def _print_estimates(rows: list[dict]) -> None:
 
 
 def _refresh_match_data(events, today: date) -> None:
-    """Freeze finished events. A running event is written under output/live/."""
-    ruleset = rules.la28_rules()
+    """Freeze a stop once both genders are finished. A running draw stays under output/live/."""
     venues = weather.load_venues()
     if events is not None and not events.empty:
-        for event in events.itertuples(index=False):
-            if int(event.type) not in ruleset.counting_types:
-                continue
-            end = ranking._as_date(event.end)
-            if end < ruleset.window_start or end >= ruleset.cutoff:
-                continue
-            start = getattr(event, "start", None)
-            if start is not None and not (isinstance(start, float) and pd.isna(start)):
-                if ranking._as_date(start) > today:
-                    continue
-            try:
-                print(archive.update_event(event, today, venues))
-            except Exception as exc:
-                print(f"archive {event.gender} {event.no}: {type(exc).__name__}: {exc}")
+        for line in archive.update_events(events.itertuples(index=False), today, venues):
+            print(line)
     for problem in archive.verify():
         print(f"warning: frozen archive mismatch: {problem}")
     print(f"sqlite -> {archive.build_sqlite().name}")

@@ -202,7 +202,7 @@ def tournaments(first_date: str, last_date: str) -> list[dict]:
 def team_list_request(tournament_no: int) -> str:
     return ('<Request Type="GetBeachTeamList" '
             'Fields="No Name Rank EarnedPointsTeam NoPlayer1 NoPlayer2 FederationCode '
-            'IsInMainDraw IsInQualification">'
+            'IsInMainDraw IsInQualification IsInReserve Status">'
             f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
 
 

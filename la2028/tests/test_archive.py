@@ -1,6 +1,7 @@
 """The archive is written once. A later run must not rewrite a frozen file."""
 import sqlite3
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -52,6 +53,8 @@ def test_a_missing_point_stays_blank_and_a_zero_vis_point_is_not_stored():
     stored = {row["team_key"]: row for row in tables["teams"]}
     assert stored["1-2"]["vis_points"] == ""
     assert stored["1-2"]["final_place"] == 1
+    assert stored["1-2"]["entry_status"] == "main_draw"
+    assert stored["3-4"]["entry_status"] == "reserve"
     assert stored["1-2"]["player1_id"] == 1
     text = archive.render_csv(tables["match_player_stats"], archive.COLUMNS["match_player_stats"]).decode()
     assert ",," in text or text.split("\n")[1].split(",")[archive.COLUMNS["match_player_stats"].index("spikePoint")] == ""
@@ -95,3 +98,80 @@ def test_sqlite_indexes_the_team_and_the_match(tmp_path):
     count = connection.execute("SELECT COUNT(*) FROM teams").fetchone()[0]
     assert count == 4
     connection.close()
+
+
+def _draw(number, gender, start, status, name="Beach Elite Itapema"):
+    return SimpleNamespace(
+        no=number, name=name, type=51, gender=gender, status=status,
+        start=start, end=date(2026, 12, 13), country="BR",
+    )
+
+
+def test_an_event_before_1_dec_2026_is_never_archived(tmp_path, monkeypatch):
+    called = []
+
+    def load(event, today, venues):
+        called.append(event.no)
+        return {name: [] for name in archive.TABLES}, True
+
+    monkeypatch.setattr(archive, "_load_tables", load)
+    early = _draw(7575, "M", date(2026, 11, 30), 7, name="BPT Elite16 Hamburg")
+    partner = _draw(7576, "W", date(2026, 11, 30), 7, name="BPT Elite16 Hamburg")
+    lines = archive.update_events(
+        [early, partner], date(2026, 12, 14), venues=pd.DataFrame(),
+        archive_root=tmp_path / "archive", live_root=tmp_path / "live",
+    )
+    assert called == []
+    assert lines == []
+    assert not (tmp_path / "archive").exists()
+
+
+def test_both_genders_of_one_event_are_archived_together(tmp_path, monkeypatch):
+    def load(event, today, venues):
+        return {name: [] for name in archive.TABLES}, int(event.status) in (7, 8, 9)
+
+    monkeypatch.setattr(archive, "_load_tables", load)
+    start = date(2026, 12, 10)
+    men = _draw(9582, "M", start, 7)
+    women = _draw(9583, "W", start, 6)
+    root = tmp_path / "archive"
+    live = tmp_path / "live"
+    archive.update_events(
+        [men, women], date(2026, 12, 14), venues=pd.DataFrame(),
+        archive_root=root, live_root=live,
+    )
+    assert not (root / "9582" / "tournament.csv").exists()
+    assert (live / "9582" / "tournament.csv").is_file()
+    assert (live / "9583" / "tournament.csv").is_file()
+    women.status = 7
+    archive.update_events(
+        [men, women], date(2026, 12, 14), venues=pd.DataFrame(),
+        archive_root=root, live_root=live,
+    )
+    assert (root / "9582" / "tournament.csv").is_file()
+    assert (root / "9583" / "tournament.csv").is_file()
+
+
+def test_entry_status_is_set_for_every_row():
+    teams = [
+        {"no": 1, "noPlayer1": 1, "noPlayer2": 2, "name": "Main", "federationCode": "BRA",
+         "isInMainDraw": 1, "isInQualification": 1, "rank": 1, "status": 0},
+        {"no": 2, "noPlayer1": 3, "noPlayer2": 4, "name": "Qual", "federationCode": "USA",
+         "isInMainDraw": 0, "isInQualification": 1, "rank": 17, "status": 0},
+        {"no": 3, "noPlayer1": 5, "noPlayer2": 6, "name": "Reserve", "federationCode": "SUI",
+         "isInReserve": 1, "rank": 5, "status": 0},
+        {"no": 4, "noPlayer1": 7, "noPlayer2": 8, "name": "Out", "federationCode": "GER",
+         "isInMainDraw": 1, "rank": 9, "status": 2},
+    ]
+    rows = archive.build_teams(9582, teams)
+    by_name = {row["team_name"]: row for row in rows}
+    assert [row["entry_status"] for row in rows]
+    assert all(row["entry_status"] in {"main_draw", "qualification", "reserve", "withdrawn"} for row in rows)
+    assert by_name["Main"]["entry_status"] == "main_draw"
+    assert by_name["Main"]["final_place"] == 1
+    assert by_name["Qual"]["entry_status"] == "qualification"
+    assert by_name["Qual"]["final_place"] == 17
+    assert by_name["Reserve"]["entry_status"] == "reserve"
+    assert by_name["Reserve"]["final_place"] == ""
+    assert by_name["Out"]["entry_status"] == "withdrawn"
+    assert by_name["Out"]["final_place"] == ""
