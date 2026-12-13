@@ -96,13 +96,14 @@ Choices to make when building it (open):
     document).
   - (c) each team's own exposure: the average weather of its previous matches. Works for every
     team, but depends on its schedule.
-- Reference location for (b), owner's rule: the country's largest coastal city; if the country
-  has no coast, its most popular summer city. Kept as a reviewed table
-  (`la2028/data/country_reference_city.csv`: NOC, city, lat, lon, reason), one row per NOC that
-  appears in the archive. Open question for large countries with several climates (USA, BRA,
-  AUS, CAN, CHN): the rule gives New York, Rio de Janeiro, Sydney, Vancouver, Shanghai, which may
-  not be where the teams train (US beach teams mostly train in southern California). Option (c)
-  avoids this.
+- Reference location for (b), owner's rule, in priority order:
+  1. the country's main beach volleyball city (where its top teams train or the sport is
+     centred), found by a web search, with the source recorded;
+  2. if the search is inconclusive: the largest coastal city;
+  3. if the country has no coast: its most popular summer city.
+  Kept as a reviewed table (`la2028/data/country_reference_city.csv`: NOC, city, lat, lon, rule
+  used (1/2/3), source URL, note), one row per NOC that appears in the archive. The owner reviews
+  it before use. Expected example: USA -> southern California (rule 1), not New York.
 - Model comparing the definitions (owner's request): logistic regression on the differences
   (A minus B), with strength (entry points), raw match WBGT and wind (as interactions only, see
   above), and the conditioning delta from (a), (b) and (c).
@@ -137,8 +138,8 @@ raw weather vs conditioning effect; win probability vs entry-points difference (
 - [ ] Feature builder: one row per match per orientation, pre-match features only, window N as a
       setting.
 - [ ] Typical-weather reference per country (options a, b, c) and the conditioning feature.
-- [ ] Reference-city table for option (b) (largest coastal city, else most popular summer city),
-      reviewed by the owner before use.
+- [ ] Reference-city table for option (b): main beach volleyball city by web search (source
+      recorded), else largest coastal city, else most popular summer city. Owner reviews it.
 - [ ] Logistic model comparing the conditioning definitions (a), (b), (c), alone and combined.
 - [ ] Baseline model: strength only. Every other model is compared against it.
 - [ ] Logistic and mixed-effects models; home effect; country effects with shrinkage.
