@@ -99,10 +99,14 @@ Choices to make when building it (open):
 - Reference location for (b), owner's rule, in priority order:
   1. the country's main beach volleyball city (where its top teams train or the sport is
      centred), found by a web search, with the source recorded;
-  2. if the search is inconclusive: the largest coastal city;
-  3. if the country has no coast: its most popular summer city.
+  2. if the search is inconclusive: a city in that country that has hosted an international
+     tour event (World Tour / Beach Pro Tour Elite or Challenge, or a World Championships),
+     taken from the VIS calendar. If several, the one that hosted most often; ties go to the
+     most recent;
+  3. if the country never hosted: the largest coastal city;
+  4. if the country has no coast: its most popular summer city.
   Kept as a reviewed table (`la2028/data/country_reference_city.csv`: NOC, city, lat, lon, rule
-  used (1/2/3), source URL, note), one row per NOC that appears in the archive. The owner reviews
+  used (1-4), source URL or VIS event numbers, note), one row per NOC that appears in the archive. The owner reviews
   it before use. Expected example: USA -> southern California (rule 1), not New York.
 - Model comparing the definitions (owner's request): logistic regression on the differences
   (A minus B), with strength (entry points), raw match WBGT and wind (as interactions only, see
@@ -139,7 +143,8 @@ raw weather vs conditioning effect; win probability vs entry-points difference (
       setting.
 - [ ] Typical-weather reference per country (options a, b, c) and the conditioning feature.
 - [ ] Reference-city table for option (b): main beach volleyball city by web search (source
-      recorded), else largest coastal city, else most popular summer city. Owner reviews it.
+      recorded), else a past international tour host city (VIS), else largest coastal city, else
+      most popular summer city. Owner reviews it.
 - [ ] Logistic model comparing the conditioning definitions (a), (b), (c), alone and combined.
 - [ ] Baseline model: strength only. Every other model is compared against it.
 - [ ] Logistic and mixed-effects models; home effect; country effects with shrinkage.
