@@ -96,6 +96,24 @@ Choices to make when building it (open):
     document).
   - (c) each team's own exposure: the average weather of its previous matches. Works for every
     team, but depends on its schedule.
+- Reference location for (b), owner's rule: the country's largest coastal city; if the country
+  has no coast, its most popular summer city. Kept as a reviewed table
+  (`la2028/data/country_reference_city.csv`: NOC, city, lat, lon, reason), one row per NOC that
+  appears in the archive. Open question for large countries with several climates (USA, BRA,
+  AUS, CAN, CHN): the rule gives New York, Rio de Janeiro, Sydney, Vancouver, Shanghai, which may
+  not be where the teams train (US beach teams mostly train in southern California). Option (c)
+  avoids this.
+- Model comparing the definitions (owner's request): logistic regression on the differences
+  (A minus B), with strength (entry points), raw match WBGT and wind (as interactions only, see
+  above), and the conditioning delta from (a), (b) and (c).
+  - Fit each delta alone, then all three together.
+  - The three deltas will be strongly correlated, so in the combined model use L2
+    regularisation and report correlations and variance inflation; judge mainly by
+    out-of-sample log loss (time split) and by which single delta fits best.
+  - Pooled across teams and both genders (one slope per delta), with a gender interaction as a
+    check.
+  - Needs many events with different weather. With only the 2026-27 season it will be
+    underpowered; the 2025-26 backfill helps.
 - Which weather measure: WBGT (heat stress, combines temperature, humidity, sun), and wind on
   its own. Temperature and humidity separately only if WBGT is not enough.
 - Expect wide uncertainty: weather varies little within an event, so most of the signal comes
@@ -119,6 +137,9 @@ raw weather vs conditioning effect; win probability vs entry-points difference (
 - [ ] Feature builder: one row per match per orientation, pre-match features only, window N as a
       setting.
 - [ ] Typical-weather reference per country (options a, b, c) and the conditioning feature.
+- [ ] Reference-city table for option (b) (largest coastal city, else most popular summer city),
+      reviewed by the owner before use.
+- [ ] Logistic model comparing the conditioning definitions (a), (b), (c), alone and combined.
 - [ ] Baseline model: strength only. Every other model is compared against it.
 - [ ] Logistic and mixed-effects models; home effect; country effects with shrinkage.
 - [ ] Gradient boosting + SHAP; factor analysis of the stats.
