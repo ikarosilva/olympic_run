@@ -131,9 +131,11 @@ def tournaments_in_window(first: date, last: date) -> pd.DataFrame:
             "start": _as_date(row["startDateMainDraw"]) if row.get("startDateMainDraw") else None,
             "end": _as_date(row["endDateMainDraw"]),
             "country": row.get("countryCode") or "",
+            "federation": row.get("federationCode") or "",
             "status": row.get("status"),
         })
-    columns = ["no", "code", "name", "type", "gender", "start", "end", "country", "status"]
+    columns = ["no", "code", "name", "type", "gender", "start", "end", "country", "federation",
+               "status"]
     return pd.DataFrame(rows, columns=columns)
 
 

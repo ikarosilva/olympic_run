@@ -63,12 +63,15 @@ CLOSED_MATCH = {12, 13, 14, 15}
 WIND_HEIGHT_M = 10
 
 TOURNAMENT_COLUMNS = [
-    "tournament_no", "name", "type", "gender", "venue", "city", "country",
+    "tournament_no", "name", "type", "gender", "venue", "city", "country", "federation_code",
     "lat", "lon", "start_date", "end_date", "status", "points_table", "points_status",
 ]
 TEAMS_COLUMNS = [
     "tournament_no", "team_key", "player1_id", "player2_id", "team_name", "noc",
     "entry_status", "seed", "final_place", "vis_points", "est_points", "est_status",
+    "entry_position", "entry_points",
+    "player1_height_cm", "player2_height_cm", "team_height_cm",
+    "player1_age", "player2_age", "team_age",
 ]
 # Main-draw start. Earlier events are before the race and are not stored.
 ARCHIVE_START = date(2026, 12, 1)
@@ -86,6 +89,9 @@ MATCH_COLUMNS = [
     "tournament_no", "match_no", "round", "phase", "team_a_key", "team_b_key",
     "winner_key", "sets_a", "sets_b", "start_time_utc", "start_time_local",
     "court", "duration_min", "city", "country",
+    "set1_a", "set1_b", "set2_a", "set2_b", "set3_a", "set3_b",
+    "set1_duration_s", "set2_duration_s", "set3_duration_s",
+    "home_a", "home_b",
 ]
 HOURLY_COLUMNS = [
     "tournament_no", "time_utc", "temperature_c", "relative_humidity_pct",
@@ -298,6 +304,7 @@ def build_tournament(info: dict, venue: dict | None) -> list[dict]:
         "venue": (venue.get("venue_name") or "").strip(),
         "city": (venue.get("city") or "").strip(),
         "country": (venue.get("country") or info.get("countryCode") or "").strip(),
+        "federation_code": str(info.get("federationCode") or "").strip(),
         "lat": venue.get("latitude") if not _blank(venue.get("latitude")) else "",
         "lon": venue.get("longitude") if not _blank(venue.get("longitude")) else "",
         "start_date": str(info.get("start") or info.get("startDateMainDraw") or "")[:10],
@@ -348,7 +355,48 @@ def entry_status(team: dict) -> str:
     return "reserve"
 
 
-def build_teams(number: int, teams: list[dict]) -> list[dict]:
+HEIGHT_RANGE_CM = (140, 230)
+
+
+def height_cm(raw) -> int | str:
+    """VIS height is in micrometres (1760000 = 176 cm). Outside 140-230 cm is treated as missing."""
+    if _blank(raw):
+        return ""
+    try:
+        value = int(raw) / 10000
+    except (TypeError, ValueError):
+        return ""
+    low, high = HEIGHT_RANGE_CM
+    return int(round(value)) if low <= value <= high else ""
+
+
+def age_on(birthdate, on: date | None) -> int | str:
+    """Whole years on the event's start date. The birth date itself is never stored."""
+    if _blank(birthdate) or on is None:
+        return ""
+    try:
+        born = date.fromisoformat(str(birthdate)[:10])
+    except ValueError:
+        return ""
+    years = on.year - born.year - ((on.month, on.day) < (born.month, born.day))
+    return years if 14 <= years <= 60 else ""
+
+
+def _pair_mean(a, b):
+    """Mean of both players, blank unless both are known."""
+    if a == "" or b == "":
+        return ""
+    return round((a + b) / 2, 1)
+
+
+def build_teams(number: int, teams: list[dict], entries: list[dict] | None = None,
+                profiles: dict[int, dict] | None = None, start: date | None = None) -> list[dict]:
+    entry_by_key = {}
+    for entry in entries or []:
+        key = _team_key(entry.get("noPlayer1"), entry.get("noPlayer2"))
+        if key:
+            entry_by_key[key] = entry
+    profiles = profiles or {}
     rows = []
     for team in teams:
         key = _team_key(team.get("noPlayer1"), team.get("noPlayer2"))
@@ -361,6 +409,10 @@ def build_teams(number: int, teams: list[dict]) -> list[dict]:
         if vis_points == "" and place != "":
             est_points, est_status = _estimate(number, place)
         player1, player2 = (int(part) for part in key.split("-"))
+        entry = entry_by_key.get(key, {})
+        one, two = profiles.get(player1, {}), profiles.get(player2, {})
+        h1, h2 = height_cm(one.get("height")), height_cm(two.get("height"))
+        a1, a2 = age_on(one.get("birthdate"), start), age_on(two.get("birthdate"), start)
         rows.append({
             "tournament_no": number,
             "team_key": key,
@@ -374,6 +426,14 @@ def build_teams(number: int, teams: list[dict]) -> list[dict]:
             "vis_points": vis_points,
             "est_points": est_points,
             "est_status": est_status,
+            "entry_position": _positive_int(entry.get("positionInEntry")),
+            "entry_points": _positive_int(entry.get("entryPoints")),
+            "player1_height_cm": h1,
+            "player2_height_cm": h2,
+            "team_height_cm": _pair_mean(h1, h2),
+            "player1_age": a1,
+            "player2_age": a2,
+            "team_age": _pair_mean(a1, a2),
         })
     rows.sort(key=lambda row: row["team_key"])
     return rows
@@ -401,10 +461,23 @@ def _winner(match: dict, keys: dict[int, str]) -> str:
         return ""
 
 
+def _home(noc: str, federation: str):
+    """True when the team's country is the host federation. Blank when either is unknown."""
+    if not noc or not federation:
+        return ""
+    return noc.upper() == federation.upper()
+
+
 def build_matches(number: int, matches: list[dict], keys: dict[int, str],
-                  place: dict | None = None) -> list[dict]:
-    """One row per match. City and country are the tournament's (same for every match)."""
+                  place: dict | None = None, noc_by_key: dict[str, str] | None = None) -> list[dict]:
+    """One row per match. City and country are the tournament's (same for every match).
+
+    Set scores are points per set. Set durations are seconds, as VIS publishes them.
+    home_a / home_b: the team plays in its own country (team NOC = host federation code).
+    """
     place = place or {}
+    noc_by_key = noc_by_key or {}
+    federation = str(place.get("federation_code") or "").strip()
     city = str(place.get("city") or "").strip()
     country = str(place.get("country") or "").strip()
     rows = []
@@ -438,6 +511,11 @@ def build_matches(number: int, matches: list[dict], keys: dict[int, str],
             "duration_min": _positive_int(match.get("duration")),
             "city": city,
             "country": country,
+            **{f"set{n}_{side}": _int_or_blank(match.get(f"pointsTeam{side.upper()}Set{n}"))
+               for n in (1, 2, 3) for side in ("a", "b")},
+            **{f"set{n}_duration_s": _positive_int(match.get(f"durationSet{n}")) for n in (1, 2, 3)},
+            "home_a": _home(noc_by_key.get(team_a, ""), federation) if team_a else "",
+            "home_b": _home(noc_by_key.get(team_b, ""), federation) if team_b else "",
         })
     rows.sort(key=lambda row: row["match_no"])
     return rows
@@ -567,9 +645,16 @@ def build_match_weather(number: int, matches: list[dict], hourly: list[dict]) ->
 
 def assemble(number: int, info: dict, teams: list[dict], matches: list[dict],
              player_stats: pd.DataFrame | None, team_stats: pd.DataFrame | None,
-             hourly_payload: dict | None, venue: dict | None) -> dict[str, list[dict]]:
+             hourly_payload: dict | None, venue: dict | None,
+             entries: list[dict] | None = None,
+             profiles: dict[int, dict] | None = None) -> dict[str, list[dict]]:
     venue = venue or {}
-    team_rows = build_teams(number, teams)
+    start = None
+    try:
+        start = date.fromisoformat(str(info.get("start") or info.get("startDateMainDraw") or "")[:10])
+    except ValueError:
+        start = None
+    team_rows = build_teams(number, teams, entries, profiles, start)
     keys = {}
     for team in teams:
         key = _team_key(team.get("noPlayer1"), team.get("noPlayer2"))
@@ -590,7 +675,8 @@ def assemble(number: int, info: dict, teams: list[dict], matches: list[dict],
     return {
         "tournament": tournament_rows,
         "teams": team_rows,
-        "matches": build_matches(number, matches, keys, tournament_rows[0]),
+        "matches": build_matches(number, matches, keys, tournament_rows[0],
+                                 {row["team_key"]: row["noc"] for row in team_rows}),
         "match_team_stats": _stat_rows(team_stats, COLUMNS["match_team_stats"], by_slot),
         "match_player_stats": _stat_rows(player_stats, COLUMNS["match_player_stats"], by_slot),
         "weather_hourly": hourly_rows,
@@ -884,7 +970,9 @@ def _fetch_draw(event, today: date, venues: pd.DataFrame):
         "start": _event_attr(event, "start") or "",
         "end": _event_attr(event, "end") or "",
         "countryCode": _event_attr(event, "country") or "",
+        "federationCode": _event_attr(event, "federation") or "",
     }
+    entries, profiles = _fetch_people(number, teams)
     try:
         stat_rows = vis.statistics(number, finished=finished_flag)
         players = stats.player_table(stat_rows, teams)
@@ -904,8 +992,33 @@ def _fetch_draw(event, today: date, venues: pd.DataFrame):
                 )
             except requests_error():
                 payload = _cached_hourly(number, matches, venue)
-    tables = assemble(number, info, teams, matches, players, team_frame, payload, venue)
+    tables = assemble(number, info, teams, matches, players, team_frame, payload, venue,
+                      entries, profiles)
     return tables, teams, info
+
+
+def _fetch_people(number: int, teams: list[dict]) -> tuple[list[dict], dict[int, dict]]:
+    """Entry list and player profiles for teams in a draw. A failed request leaves blanks."""
+    try:
+        entries = vis.entry_list(number)
+    except requests_error():
+        entries = []
+    profiles: dict[int, dict] = {}
+    for team in teams:
+        if entry_status(team) not in ("main_draw", "qualification"):
+            continue
+        for field in ("noPlayer1", "noPlayer2"):
+            try:
+                player = int(team.get(field))
+            except (TypeError, ValueError):
+                continue
+            if player in profiles:
+                continue
+            try:
+                profiles[player] = vis.player_profile(player)
+            except requests_error():
+                profiles[player] = {}
+    return entries, profiles
 
 
 def _load_tables(event, today: date, venues: pd.DataFrame):

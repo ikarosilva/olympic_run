@@ -31,6 +31,7 @@ One row. Source: VIS tournament list, plus the court from `la2028/data/venues.cs
 | venue | | Court name from `venues.csv` |
 | city | | |
 | country | | Venue country, or the VIS country code when the venue has none |
+| federation_code | | Host federation code from VIS (`BRA`), the same code system as `teams.noc`. Used for the home flags |
 | lat | degrees, WGS84 | Court latitude |
 | lon | degrees, WGS84 | Court longitude |
 | start_date | calendar date | Main-draw start, as published by VIS. No clock |
@@ -57,6 +58,12 @@ One row per team that has both player ids. Source: VIS `GetBeachTeamList`.
 | vis_points | team points | Official `EarnedPointsTeam` when it is a positive integer. Blank until then. Zero is not treated as official |
 | est_points | team points | Estimate when `vis_points` is blank and a points table applies. Otherwise blank |
 | est_status | | `unverified` when `est_points` is filled from the Beach Elite table. Otherwise blank |
+| entry_position | place | Position in the entry list (VIS `PositionInEntry`). Pre-event strength; VIS leaves `MainDrawSeed` blank |
+| entry_points | team points | Entry points (VIS `EntryPoints`), the team's ranking points when it entered. Pre-event strength |
+| player1_height_cm, player2_height_cm | cm | VIS player height (published in micrometres, stored as whole cm). Outside 140–230 cm is blank. Many players have no height in VIS |
+| team_height_cm | cm | Mean of both players, one decimal. Blank unless both heights are known |
+| player1_age, player2_age | years | Whole years on the main-draw start date, computed from the VIS birth date. The birth date itself is never stored |
+| team_age | years | Mean of both players, one decimal. Blank unless both ages are known |
 
 ## matches.csv
 
@@ -79,6 +86,9 @@ One row per match. Source: VIS `GetBeachMatchList`.
 | duration_min | minutes | Blank when VIS did not publish a duration |
 | city | | Tournament city (same as `tournament.city`; every match of an event has the same value) |
 | country | | Tournament country (same as `tournament.country`) |
+| set1_a … set3_b | points | Points per set for team A and team B (VIS `PointsTeamASet1` …). Blank for a set not played |
+| set1_duration_s … set3_duration_s | seconds | Set duration as published by VIS. Blank when not published |
+| home_a, home_b | True/False | The team plays in its own country: `teams.noc` equals `tournament.federation_code`. Blank when either is unknown |
 
 ## match_team_stats.csv and match_player_stats.csv
 

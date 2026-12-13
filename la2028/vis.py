@@ -192,7 +192,8 @@ def main_draw_complete(payload: dict) -> bool:
 def tournaments(first_date: str, last_date: str) -> list[dict]:
     """All beach tournaments whose dates fall in [first_date, last_date] (YYYY-MM-DD)."""
     req = ('<Request Type="GetBeachTournamentList" '
-           'Fields="No Code Name Type StartDateMainDraw EndDateMainDraw Gender Status CountryCode">'
+           'Fields="No Code Name Type StartDateMainDraw EndDateMainDraw Gender Status CountryCode '
+           'FederationCode">'
            f'<Filter FirstDate="{first_date}" LastDate="{last_date}" /></Request>')
     # The calendar changes as FIVB adds events, so this is never permanent.
     payload = cached_json(req, permanent_if=None)
@@ -220,11 +221,40 @@ def player_name_list(tournament_no: int) -> list[dict]:
     return _as_list(payload.get("data"))
 
 
+def entry_request(tournament_no: int) -> str:
+    """Entry position and entry points (pre-event strength). Separate so the results cache stays."""
+    return ('<Request Type="GetBeachTeamList" '
+            'Fields="No NoPlayer1 NoPlayer2 PositionInEntry EntryPoints">'
+            f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
+
+
+def entry_list(tournament_no: int) -> list[dict]:
+    """Entry list as it stands. Not permanent: FIVB can still edit it before the event."""
+    payload = cached_json(entry_request(tournament_no), permanent_if=None)
+    return _as_list(payload.get("data"))
+
+
+def player_request(player_no: int) -> str:
+    return f'<Request Type="GetPlayer" No="{int(player_no)}" Fields="Height Birthdate"/>'
+
+
+def player_profile(player_no: int) -> dict:
+    """Height and birth date for one player, cached permanently (one request per player ever).
+
+    The birth date is only used to compute an age. It is never written to the archive.
+    """
+    payload = cached_json(player_request(player_no), permanent_if=lambda _payload: True)
+    data = payload.get("data")
+    return data if isinstance(data, dict) else {}
+
+
 def match_list_request(tournament_no: int) -> str:
     return ('<Request Type="GetBeachMatchList" '
             'Fields="No NoInTournament NoTournament NoTeamA NoTeamB TeamAName TeamBName '
             'PointsTeamA PointsTeamB MatchPointsA MatchPointsB Winner RoundName RoundPhase '
-            'Status UtcDate UtcTime Court NoPool">'
+            'Status UtcDate UtcTime Court NoPool '
+            'PointsTeamASet1 PointsTeamBSet1 PointsTeamASet2 PointsTeamBSet2 '
+            'PointsTeamASet3 PointsTeamBSet3 DurationSet1 DurationSet2 DurationSet3">'
             f'<Filter NoTournament="{int(tournament_no)}"/></Request>')
 
 

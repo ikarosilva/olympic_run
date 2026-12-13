@@ -361,6 +361,52 @@ def test_every_match_carries_the_tournament_city_and_country():
     rows = archive.build_matches(9583, matches, keys, {"city": "Itapema", "country": "BRA"})
     assert [row["match_no"] for row in rows] == [1, 2]
     assert all(row["city"] == "Itapema" and row["country"] == "BRA" for row in rows)
-    assert archive.MATCH_COLUMNS[-2:] == ["city", "country"]
+    assert {"city", "country"} <= set(archive.MATCH_COLUMNS)
     blank = archive.build_matches(9583, matches, keys)
     assert all(row["city"] == "" and row["country"] == "" for row in blank)
+
+
+def test_set_scores_durations_and_home_flags():
+    matches = [{
+        "no": 1, "noTeamA": 10, "noTeamB": 11, "matchPointsA": 2, "matchPointsB": 1,
+        "pointsTeamASet1": 21, "pointsTeamBSet1": 18, "pointsTeamASet2": 19,
+        "pointsTeamBSet2": 21, "pointsTeamASet3": 15, "pointsTeamBSet3": 12,
+        "durationSet1": 803, "durationSet2": 866, "durationSet3": None,
+    }, {
+        "no": 2, "noTeamA": 11, "noTeamB": 12, "matchPointsA": 2, "matchPointsB": 0,
+        "pointsTeamASet1": 21, "pointsTeamBSet1": 15, "pointsTeamASet2": 21,
+        "pointsTeamBSet2": 11, "pointsTeamASet3": "", "pointsTeamBSet3": "",
+    }]
+    keys = {10: "1-2", 11: "3-4", 12: "5-6"}
+    nocs = {"1-2": "BRA", "3-4": "USA", "5-6": ""}
+    place = {"city": "Itapema", "country": "BR", "federation_code": "BRA"}
+    first, second = archive.build_matches(9583, matches, keys, place, nocs)
+    assert (first["set1_a"], first["set1_b"], first["set3_a"], first["set3_b"]) == (21, 18, 15, 12)
+    assert (first["set1_duration_s"], first["set3_duration_s"]) == (803, "")
+    assert first["home_a"] is True and first["home_b"] is False
+    assert second["set3_a"] == "" and second["set3_b"] == ""
+    assert second["home_a"] is False and second["home_b"] == ""
+    no_host = archive.build_matches(9583, matches, keys, {"city": "X"}, nocs)
+    assert all(row["home_a"] == "" and row["home_b"] == "" for row in no_host)
+
+
+def test_height_and_age_are_derived_and_birth_dates_are_not_stored():
+    assert archive.height_cm(1760000) == 176
+    assert archive.height_cm("") == "" and archive.height_cm(None) == ""
+    assert archive.height_cm(5000000) == ""
+    start = date(2026, 12, 10)
+    assert archive.age_on("2000-11-01", start) == 26
+    assert archive.age_on("2000-12-11", start) == 25
+    assert archive.age_on("", start) == "" and archive.age_on("2000-11-01", None) == ""
+    teams = [{"no": 1, "noPlayer1": 1, "noPlayer2": 2, "name": "A/B", "federationCode": "BRA",
+              "isInMainDraw": 1, "rank": 9, "earnedPointsTeam": 480}]
+    entries = [{"noPlayer1": 2, "noPlayer2": 1, "positionInEntry": 13, "entryPoints": 2180}]
+    profiles = {1: {"height": 1760000, "birthdate": "2000-11-01"},
+                2: {"height": "", "birthdate": "1995-01-01"}}
+    (row,) = archive.build_teams(9583, teams, entries, profiles, start)
+    assert (row["entry_position"], row["entry_points"]) == (13, 2180)
+    assert row["player1_height_cm"] == 176 and row["player2_height_cm"] == ""
+    assert row["team_height_cm"] == ""
+    assert (row["player1_age"], row["player2_age"], row["team_age"]) == (26, 31, 28.5)
+    assert not any("birth" in column for column in archive.TEAMS_COLUMNS)
+    assert not any("1995" in str(value) or "2000-11" in str(value) for value in row.values())
