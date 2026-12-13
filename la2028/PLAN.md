@@ -46,6 +46,10 @@ Open, in order:
       plus city, matching the timeline labels where possible, e.g. "Elite Itapema",
       "WS Dubai", "Elite J. Pessoa", "Elite Saquarema", "Worlds NL". Longer names are cut to 15
       with a trailing "." Owner-approved change to the locked layout.
+- [ ] Team table: the event column also shows that event's points after the place:
+      "9th · 480", "in · ≥660", "33rd · 256". No " est." in this cell (the Points column and the
+      legend already flag estimates). Points unknown: place only, never 0. The Points column
+      stays the Olympic ranking total (best 12 counted results).
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
