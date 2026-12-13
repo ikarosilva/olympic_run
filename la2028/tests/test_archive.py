@@ -350,3 +350,17 @@ def test_the_workflow_lets_only_the_freeze_job_write():
         block = "\n".join(body)
         assert "persist-credentials: false" in block
         assert "persist-credentials: true" not in block
+
+
+def test_every_match_carries_the_tournament_city_and_country():
+    matches = [
+        {"no": 2, "noTeamA": 10, "noTeamB": 11, "matchPointsA": 2, "matchPointsB": 0},
+        {"no": 1, "noTeamA": 11, "noTeamB": 10, "matchPointsA": 1, "matchPointsB": 2},
+    ]
+    keys = {10: "1-2", 11: "3-4"}
+    rows = archive.build_matches(9583, matches, keys, {"city": "Itapema", "country": "BRA"})
+    assert [row["match_no"] for row in rows] == [1, 2]
+    assert all(row["city"] == "Itapema" and row["country"] == "BRA" for row in rows)
+    assert archive.MATCH_COLUMNS[-2:] == ["city", "country"]
+    blank = archive.build_matches(9583, matches, keys)
+    assert all(row["city"] == "" and row["country"] == "" for row in blank)

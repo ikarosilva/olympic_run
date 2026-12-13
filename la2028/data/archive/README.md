@@ -77,6 +77,8 @@ One row per match. Source: VIS `GetBeachMatchList`.
 | start_time_local | | Blank. The stored match list has UTC only |
 | court | | VIS court |
 | duration_min | minutes | Blank when VIS did not publish a duration |
+| city | | Tournament city (same as `tournament.city`; every match of an event has the same value) |
+| country | | Tournament country (same as `tournament.country`) |
 
 ## match_team_stats.csv and match_player_stats.csv
 

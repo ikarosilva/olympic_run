@@ -85,7 +85,7 @@ _WITHDRAWN_STATUS = {1, 2, 3}
 MATCH_COLUMNS = [
     "tournament_no", "match_no", "round", "phase", "team_a_key", "team_b_key",
     "winner_key", "sets_a", "sets_b", "start_time_utc", "start_time_local",
-    "court", "duration_min",
+    "court", "duration_min", "city", "country",
 ]
 HOURLY_COLUMNS = [
     "tournament_no", "time_utc", "temperature_c", "relative_humidity_pct",
@@ -401,7 +401,12 @@ def _winner(match: dict, keys: dict[int, str]) -> str:
         return ""
 
 
-def build_matches(number: int, matches: list[dict], keys: dict[int, str]) -> list[dict]:
+def build_matches(number: int, matches: list[dict], keys: dict[int, str],
+                  place: dict | None = None) -> list[dict]:
+    """One row per match. City and country are the tournament's (same for every match)."""
+    place = place or {}
+    city = str(place.get("city") or "").strip()
+    country = str(place.get("country") or "").strip()
     rows = []
     for match in matches:
         try:
@@ -431,6 +436,8 @@ def build_matches(number: int, matches: list[dict], keys: dict[int, str]) -> lis
             "start_time_local": "",
             "court": "" if _blank(match.get("court")) else str(match.get("court")).strip(),
             "duration_min": _positive_int(match.get("duration")),
+            "city": city,
+            "country": country,
         })
     rows.sort(key=lambda row: row["match_no"])
     return rows
@@ -579,10 +586,11 @@ def assemble(number: int, info: dict, teams: list[dict], matches: list[dict],
             except (TypeError, ValueError, KeyError):
                 continue
     hourly_rows = build_hourly(number, hourly_payload, venue.get("latitude"), venue.get("longitude"))
+    tournament_rows = build_tournament(info, venue)
     return {
-        "tournament": build_tournament(info, venue),
+        "tournament": tournament_rows,
         "teams": team_rows,
-        "matches": build_matches(number, matches, keys),
+        "matches": build_matches(number, matches, keys, tournament_rows[0]),
         "match_team_stats": _stat_rows(team_stats, COLUMNS["match_team_stats"], by_slot),
         "match_player_stats": _stat_rows(player_stats, COLUMNS["match_player_stats"], by_slot),
         "weather_hourly": hourly_rows,
