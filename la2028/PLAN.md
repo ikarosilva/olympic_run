@@ -49,6 +49,7 @@ Open, in order:
       first widens left of the plot, and if that is not enough it uses one block fewer (two
       taller blocks). A test fails if any text runs off the figure.
 - [ ] Optional: send the site link to the audience.
+- [ ] Match analytics (what decides who wins): plan and not-yet-built items in `la2028/analytics.md`.
 
 Owner, outside the repo:
 - [ ] Delete the local backup mirrors that still hold the pre-rewrite history once the new
