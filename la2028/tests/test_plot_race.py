@@ -21,6 +21,11 @@ def _row(p1, p2, name, noc, points, gender="W"):
     )
 
 
+def _has_cell(words, place):
+    """The event cell is the place alone, or the place then that event's points."""
+    return any(word == place or word.startswith(f"{place} · ") for word in words)
+
+
 def _events():
     return pd.DataFrame([{
         "no": 1, "code": "WTEST", "name": "Beach Elite Itapema", "type": 51,
@@ -70,8 +75,8 @@ def test_empty_race_saves(tmp_path):
     words2 = [t.get_text() for t in fig2.findobj(match=lambda a: hasattr(a, "get_text"))]
     text2 = " ".join(words2)
     assert "A/B" in text2
-    assert "in" in words2
-    assert "Beach Elite" in words2
+    assert _has_cell(words2, "in")
+    assert "Elite Itapema" in words2
     assert "USA host place" not in text2
     assert plot_race._LEGEND in words2
     assert "Points" in words2
@@ -174,10 +179,10 @@ def test_provisional_plot_labels_the_cut_and_fades_teams_that_cannot_reach_eight
 def test_event_column_follows_the_type_and_olympic_marks_stay_on_the_name():
     today = date(2026, 12, 12)
     for kind, header in (
-        (vis.TYPE_BEACH_ELITE, "Beach Elite"),
-        (vis.TYPE_WORLD_SERIES, "World Series"),
-        (vis.TYPE_WORLD_CHAMPS, "Worlds"),
-        (vis.TYPE_CHALLENGE, "Challenge"),
+        (vis.TYPE_BEACH_ELITE, "Elite Live"),
+        (vis.TYPE_WORLD_SERIES, "WS Live"),
+        (vis.TYPE_WORLD_CHAMPS, "Worlds BR"),
+        (vis.TYPE_CHALLENGE, "Challenge Live"),
     ):
         events = pd.DataFrame([{
             "no": 9, "code": "LIVE", "name": "Live", "type": kind, "gender": "W",
@@ -218,8 +223,8 @@ def test_event_column_follows_the_type_and_olympic_marks_stay_on_the_name():
     )
     texts = [artist for artist in fig.findobj(match=lambda item: hasattr(item, "get_text")) if artist.get_text()]
     words = [artist.get_text() for artist in texts]
-    assert "Beach Elite" in words
-    assert "★ Star/Star" in words and "in" in words
+    assert "Elite Itapema" in words
+    assert "★ Star/Star" in words and _has_cell(words, "in")
     crossed = next(artist for artist in texts if artist.get_text().startswith("✗ "))
     assert crossed.get_color() == "0.45"
     assert crossed.get_fontname() == "DejaVu Sans"
@@ -268,9 +273,9 @@ def test_roster_and_qualified_box_use_the_same_label():
         playing=playing, live_ranges=ranges,
     )
     labels = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert "★ Müller/Tillma." in labels and "in" in labels
+    assert "★ Müller/Tillma." in labels and _has_cell(labels, "in")
     assert "★ Yan/Xia" in labels
-    assert "17th" in labels
+    assert _has_cell(labels, "17th")
     assert not any(label.startswith("Qualified:") for label in labels)
     assert not any("Svenja" in label or "Cinja" in label or "Xinyi" in label for label in labels)
 
@@ -302,7 +307,7 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     texts = [artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text()]
     words = [artist.get_text() for artist in texts]
     assert "C/D" in words
-    assert "17th" in words
+    assert _has_cell(words, "17th")
     assert any(artist.get_text() == "(GER)" and artist.get_color() == ger for artist in texts)
     assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
     assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
@@ -342,9 +347,9 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
         playing=playing, live_ranges=ranges,
     )
     words = [artist.get_text() for artist in fig.findobj(match=lambda a: hasattr(a, "get_text"))]
-    assert "A/B" in words and "in" in words
-    assert "C/D" in words and "17th" in words
-    assert "Longna./Longna." in words and "25th" in words
+    assert "A/B" in words and _has_cell(words, "in")
+    assert "C/D" in words and _has_cell(words, "17th")
+    assert "Longna./Longna." in words and _has_cell(words, "25th")
     assert "17th x2 - 390 est." not in words
     palette = colors.load_assigned()
     ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(GER)")
@@ -449,7 +454,7 @@ def test_text_boxes_do_not_overlap_for_either_gender():
         assert "WS Dubai" in words
         assert "Europe (TBC)" in words
         assert "Worlds NL 13-22 Aug 2027" in words
-        assert "(NED)" in words and "33rd" in words
+        assert "(NED)" in words and _has_cell(words, "33rd")
         assert not any(" x" in word and "est." in word for word in words)
 
 
@@ -758,3 +763,63 @@ def test_points_column_marks_estimates_and_never_prints_a_missing_zero():
     assert "Beach Elite" not in words and "Event" not in words
     assert "USA host place" not in words
     assert plot_race._LEGEND in words
+
+
+def test_event_header_is_the_short_event_name():
+    short = plot_race.short_event_name
+    assert short("Beach Elite Itapema", vis.TYPE_BEACH_ELITE) == "Elite Itapema"
+    assert short("Beach Elite Joao Pessoa ", vis.TYPE_BEACH_ELITE) == "Elite J. Pessoa"
+    assert short("Beach Elite Saquarema", vis.TYPE_BEACH_ELITE) == "Elite Saquarema"
+    assert short("Beach Elite - Hamburg", vis.TYPE_BEACH_ELITE) == "Elite Hamburg"
+    assert short("Beach Elite - Europe ", vis.TYPE_BEACH_ELITE) == "Elite Europe"
+    assert short("Beach World Series Dubai", vis.TYPE_WORLD_SERIES) == "WS Dubai"
+    assert short("FIVB Beach Volleyball World Championships ", vis.TYPE_WORLD_CHAMPS, "NL") == "Worlds NL"
+    for name in ("Beach Elite Something Very Long Indeed", "Beach Elite Supercalifragilistic"):
+        text = short(name, vis.TYPE_BEACH_ELITE)
+        assert len(text) <= 15 and text.endswith(".")
+    focus = {"type": vis.TYPE_BEACH_ELITE, "no": 1, "running": True, "name": "Beach Elite Itapema"}
+    assert plot_race.event_column_header(focus) == "Elite Itapema"
+    assert plot_race.event_column_header({"type": vis.TYPE_BEACH_ELITE, "no": 1}) == "Beach Elite"
+
+
+def test_event_cell_shows_place_then_event_points():
+    cell = plot_race._event_cell
+    assert cell({"event_cell": "9th", "event_points": 480}) == "9th · 480"
+    assert cell({"event_cell": "in", "event_points": 660, "event_minimum": True}) == "in · ≥660"
+    assert cell({"event_cell": "33rd", "event_points": None}) == "33rd"
+    assert cell({"event_cell": "", "event_points": 480}) == ""
+    assert "est." not in cell({"event_cell": "9th", "event_points": 480, "estimated": True})
+    assert " 0" not in cell({"event_cell": "17th"})
+
+
+def test_no_table_text_runs_off_the_figure():
+    """Five columns in three blocks are too wide at 18 pt: the table falls back to two blocks."""
+    today = date(2026, 12, 12)
+    roster = [(f"Longname{i}/Longname{i}", "USA" if i % 3 else "BRA", 9 + (i // 8) * 8, 9 + (i // 8) * 8)
+              for i in range(40)]
+    for gender, name in (("W", "women"), ("M", "men")):
+        table = ranking.standings(ranking.empty_results(), today)
+        proj = ranking.project(table, [], gender=gender, as_of=today)
+        playing, ranges = [], []
+        for index, (team, noc, floor, ceiling) in enumerate(roster):
+            key = ranking.team_key(index * 2 + 1, index * 2 + 2)
+            playing.append({
+                "gender": gender, "event": "Beach Elite Itapema", "team_key": key,
+                "team_name": team, "noc": noc, "player1": index, "player2": index + 100,
+            })
+            ranges.append({"gender": gender, "team_key": key, "floor_place": floor,
+                           "ceiling_place": ceiling})
+        fig = plot_race.plot_gender(
+            gender=gender, gender_name=name, results=ranking.empty_results(), projection=proj,
+            events=_busy_calendar(gender), quotas=[], today=today, best_n=12,
+            show_challenge=False, playing=playing, live_ranges=ranges,
+        )
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        width = fig.bbox.width
+        for artist in fig.findobj(match=lambda item: hasattr(item, "get_text")):
+            if not artist.get_text() or not artist.get_visible():
+                continue
+            box = artist.get_window_extent(renderer)
+            assert box.x0 >= -1 and box.x1 <= width + 1, artist.get_text()
+        assert plot_race.overlapping_texts(fig) == []

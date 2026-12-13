@@ -77,6 +77,41 @@ def _label(name: str) -> str:
     return name or "Event"
 
 
+HEADER_MAX = 15
+
+
+def _fit(text: str, limit: int = HEADER_MAX) -> str:
+    """Initials for leading city words first ("Joao Pessoa" -> "J. Pessoa"), then a hard cut."""
+    words = text.split()
+    i = 1
+    while len(" ".join(words)) > limit and i < len(words) - 1:
+        if len(words[i]) > 2:
+            words[i] = words[i][0] + "."
+        i += 1
+    text = " ".join(words)
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + "."
+    return text
+
+
+def short_event_name(name: str | None, kind: int | None, country: str | None = None) -> str:
+    """At most 15 characters: event type plus city, as on the timeline."""
+    raw = re.sub(r"\s+", " ", str(name or "")).strip()
+    if kind == ranking.vis.TYPE_WORLD_CHAMPS:
+        where = (country or "").strip()
+        return _fit(f"Worlds {where}".strip())
+    if kind == ranking.vis.TYPE_WORLD_SERIES:
+        city = re.sub(r"^(FIVB )?Beach World Series( -)?\s*", "", raw).strip()
+        return _fit(f"WS {city}".strip())
+    if kind == ranking.vis.TYPE_CHALLENGE:
+        city = re.sub(r"^(BPT |Beach )?Challenge( -)?\s*", "", raw).strip()
+        return _fit(f"Challenge {city}".strip())
+    if kind == ranking.vis.TYPE_BEACH_ELITE:
+        city = re.sub(r"^(BPT |Beach )?Elite( -)?\s*", "", raw).strip()
+        return _fit(f"Elite {city}".strip())
+    return _fit(raw or "Event")
+
+
 def _events(events: pd.DataFrame, gender: str) -> list[dict]:
     """Calendar rows for one gender, with real dates (pandas may store them as timestamps)."""
     if events is None or events.empty:
@@ -338,6 +373,8 @@ def _blank_row(team: dict, mapping: dict[str, str]) -> dict:
         "events": 0,
         "status": "",
         "event_cell": "",
+        "event_points": None,
+        "event_minimum": False,
         "qualified": False,
         "place": None,
         "tournament_no": None,
@@ -360,6 +397,7 @@ def _apply_live(row: dict, team: dict, ranges: list[dict] | None, points_for: di
         row["status"] = f"out {_ordinal(place)}"
         row["event_cell"] = _ordinal(place)
         row["place"] = place
+        row["event_points"] = points_for.get(place)
         if row["points"] is None:
             points = points_for.get(place)
             if points is not None:
@@ -368,6 +406,9 @@ def _apply_live(row: dict, team: dict, ranges: list[dict] | None, points_for: di
         return
     if floor is not None:
         points = points_for.get(floor)
+        if points is not None:
+            row["event_points"] = int(points)
+            row["event_minimum"] = True
         if points is not None and (row["points"] is None or int(points) > int(row["points"])):
             row["points"] = int(points)
             row["estimated"] = estimated_table
@@ -549,7 +590,13 @@ def _display_name(row: dict) -> str:
 
 
 def _event_cell(row: dict) -> str:
-    return str(row.get("event_cell") or "")
+    """Place, then that event's points: "9th · 480", "in · ≥660". Unknown points: place only."""
+    cell = str(row.get("event_cell") or "")
+    points = row.get("event_points")
+    if not cell or points is None or (isinstance(points, float) and pd.isna(points)):
+        return cell
+    body = f"≥{int(points)}" if row.get("event_minimum") else str(int(points))
+    return f"{cell} · {body}"
 
 
 def _points_cell(row: dict) -> str:
@@ -603,6 +650,8 @@ def _counting_events(events: pd.DataFrame | None, gender: str) -> list[dict]:
         rows.append({
             "no": raw.get("no"),
             "type": kind,
+            "name": raw.get("name"),
+            "country": raw.get("country"),
             "start": _day(raw.get("start")),
             "end": _day(raw.get("end")),
             "status": raw.get("status"),
@@ -658,10 +707,10 @@ def _focus_from_results(results: pd.DataFrame | None, gender: str, today: date) 
             continue
         number = raw.get("tournament_no")
         if chosen is None or day >= chosen[0]:
-            chosen = (day, kind, number)
+            chosen = (day, kind, number, raw.get("tournament"))
     if chosen is None:
         return None
-    return {"type": chosen[1], "no": chosen[2], "running": False}
+    return {"type": chosen[1], "no": chosen[2], "running": False, "name": chosen[3]}
 
 
 def _focus_event(events: pd.DataFrame | None, gender: str, today: date,
@@ -672,19 +721,25 @@ def _focus_event(events: pd.DataFrame | None, gender: str, today: date,
     if running:
         running.sort(key=lambda row: (row.get("start") or date.min, row.get("end") or date.min))
         chosen = running[-1]
-        return {"type": chosen["type"], "no": chosen.get("no"), "running": True}
+        return {"type": chosen["type"], "no": chosen.get("no"), "running": True,
+                "name": chosen.get("name"), "country": chosen.get("country")}
     finished = [row for row in rows if _event_finished(row, today)]
     if finished:
         finished.sort(key=lambda row: row.get("end") or date.min)
         chosen = finished[-1]
-        return {"type": chosen["type"], "no": chosen.get("no"), "running": False}
+        return {"type": chosen["type"], "no": chosen.get("no"), "running": False,
+                "name": chosen.get("name"), "country": chosen.get("country")}
     return _focus_from_results(results, gender, today)
 
 
 def event_column_header(focus: dict | None) -> str:
+    """Short name of the event the column shows, at most 15 characters."""
     if focus is None:
         return "Event"
-    return _EVENT_HEADER.get(int(focus["type"]), "Event")
+    kind = int(focus["type"])
+    if focus.get("name"):
+        return short_event_name(focus["name"], kind, focus.get("country"))
+    return _EVENT_HEADER.get(kind, "Event")
 
 
 def _apply_finished_places(rows: list[dict], results: pd.DataFrame | None,
@@ -692,6 +747,8 @@ def _apply_finished_places(rows: list[dict], results: pd.DataFrame | None,
     """Place at the last finished event. A team that skipped it stays blank."""
     for row in rows:
         row["event_cell"] = ""
+        row["event_points"] = None
+        row["event_minimum"] = False
     if results is None or getattr(results, "empty", True) or focus.get("no") is None:
         return
     sub = results
@@ -707,6 +764,9 @@ def _apply_finished_places(rows: list[dict], results: pd.DataFrame | None,
         for row in rows:
             if row.get("key") == key:
                 row["event_cell"] = _ordinal(int(rank))
+                points = raw.get("points")
+                if points is not None and not (isinstance(points, float) and pd.isna(points)):
+                    row["event_points"] = int(points)
 
 
 def _rank_label(row: dict) -> str:
@@ -794,13 +854,23 @@ def _wrap_line(text: str, limit: int) -> list[str]:
     return lines
 
 
-def _table_blocks(n_items: int) -> int:
+def _table_blocks(n_items: int, max_blocks: int = 3) -> int:
     """Side-by-side columns of the ranking, so the timeline can stay tall."""
     if n_items > 30:
-        return 3
-    if n_items > 12:
-        return 2
-    return 1
+        wanted = 3
+    elif n_items > 12:
+        wanted = 2
+    else:
+        wanted = 1
+    return max(1, min(wanted, max_blocks))
+
+
+class TableTooWide(Exception):
+    """The table blocks do not fit the figure width at the table font size."""
+
+
+# The table may widen left of the plot when its columns need it, down to this edge.
+TABLE_MIN_LEFT = 0.012
 
 
 def _footer_notes(rows: list[dict], official_note: str) -> list[str]:
@@ -833,14 +903,17 @@ def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
 
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
                 projection: ranking.Projection, notes: list[str],
-                event_header: str | None) -> None:
-    """Every team: #, Team (NOC), Points, and the event while one is in focus."""
+                event_header: str | None, max_blocks: int = 3) -> None:
+    """Every team: #, Team (NOC), Points, and the event while one is in focus.
+
+    Raises TableTooWide, before drawing anything, when the blocks cannot fit.
+    """
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.set_facecolor(CREAM)
     ax.axis("off")
     shown = _with_cut_row(rows, projection)
-    blocks = _table_blocks(len(shown))
+    blocks = _table_blocks(len(shown), max_blocks)
     per = max(1, (len(shown) + blocks - 1) // blocks)
     starred = {f"{row['name']} ({row['noc']})" for row in rows if _olympic_mark(row) == "★"}
     missing = [label for label in qualified if label not in starred]
@@ -912,6 +985,18 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
         })
     block_gutter = max(gap * 2, gutter)
     content = sum(spec["span"] for spec in specs) + block_gutter * (len(specs) - 1)
+    box = ax.get_position()
+    if content > 0.995:
+        if box.x0 > TABLE_MIN_LEFT + 1e-6:
+            # Too wide for the plot's width: widen the table to the left (never past the
+            # figure edge), then measure again. Nothing has been drawn yet.
+            needed = box.width * content / 0.995
+            left = max(TABLE_MIN_LEFT, box.x1 - needed)
+            ax.set_position([left, box.y0, box.x1 - left, box.height])
+            return _draw_table(ax, rows, qualified, palette, projection, notes, event_header,
+                               max_blocks)
+        if blocks > 1:
+            raise TableTooWide(blocks)
     extra = max(0.0, 0.995 - content) / max(1, len(specs) - 1) if len(specs) > 1 else 0.0
     origin = 0.0
     for spec in specs:
@@ -1099,7 +1184,31 @@ def overlapping_texts(fig) -> list[tuple[str, str]]:
 def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, projection: ranking.Projection,
                 events: pd.DataFrame, quotas: list[ranking.Quota], today: date, best_n: int,
                 show_challenge: bool, playing: list[dict] | None = None,
-                live_ranges: list[dict] | None = None, official_note: str = "") -> plt.Figure:
+                live_ranges: list[dict] | None = None, official_note: str = "",
+                max_blocks: int = 3) -> plt.Figure:
+    """One race figure. If the table does not fit in its blocks at 18 pt, use one block fewer."""
+    try:
+        return _plot_gender(
+            gender=gender, gender_name=gender_name, results=results, projection=projection,
+            events=events, quotas=quotas, today=today, best_n=best_n,
+            show_challenge=show_challenge, playing=playing, live_ranges=live_ranges,
+            official_note=official_note, max_blocks=max_blocks,
+        )
+    except TableTooWide as error:
+        blocks = int(error.args[0])
+        return plot_gender(
+            gender=gender, gender_name=gender_name, results=results, projection=projection,
+            events=events, quotas=quotas, today=today, best_n=best_n,
+            show_challenge=show_challenge, playing=playing, live_ranges=live_ranges,
+            official_note=official_note, max_blocks=blocks - 1,
+        )
+
+
+def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
+                 projection: ranking.Projection, events: pd.DataFrame,
+                 quotas: list[ranking.Quota], today: date, best_n: int, show_challenge: bool,
+                 playing: list[dict] | None, live_ranges: list[dict] | None,
+                 official_note: str, max_blocks: int) -> plt.Figure:
     on_court = [team for team in (playing or []) if team.get("gender") == gender]
     quota_rows = [
         _team_dict(quota.team_name, on_court)
@@ -1120,7 +1229,7 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     event_header = event_column_header(focus) if focus is not None else None
     has_cut = projection.cut_points is not None and projection.qualifiers is not None and not projection.qualifiers.empty
     shown_count = len(rows) + (1 if has_cut else 0)
-    blocks = _table_blocks(max(shown_count, 1))
+    blocks = _table_blocks(max(shown_count, 1), max_blocks)
     per = max(1, (shown_count + blocks - 1) // blocks)
     notes = _footer_notes(rows, official_note)
     row_in = MIN_FONT * 1.35 / 72
@@ -1255,7 +1364,12 @@ def plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame, project
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b\n%Y"))
     fig.subplots_adjust(left=0.11, right=0.985, bottom=0.01, top=0.96, hspace=0.2)
-    _draw_table(side, rows, qualified_names, palette, projection, notes, event_header)
+    try:
+        _draw_table(side, rows, qualified_names, palette, projection, notes, event_header,
+                    max_blocks)
+    except TableTooWide:
+        plt.close(fig)
+        raise
     day = rules.as_of_label(today).removeprefix("as of ")
     fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=TITLE_FONT, color=INK, y=0.992)
     return fig
