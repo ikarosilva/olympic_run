@@ -41,6 +41,10 @@ Open, in order:
       shared-athlete teams above it are extra rows). A tie that straddles the cut stays
       above the line. No cut row when no points are counted.
 - [x] Team table: the standalone "USA host place" line is removed. The legend covers it.
+- [ ] Team table: rename the event column header from the event type ("Beach Elite") to
+      "Latest Comp". It covers both cases: the event in progress, or the last finished one.
+      Say which event it is in the legend line, e.g. "Latest Comp = Beach Elite Itapema
+      (10-13 Dec 2026)". Owner-approved change to the locked layout.
 - [ ] Optional: send the site link to the audience.
 
 Owner, outside the repo:
