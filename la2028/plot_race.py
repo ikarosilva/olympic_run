@@ -467,6 +467,27 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             row["event_cell"] = "in"
         if not row["status"]:
             row["status"] = "qualified" if row.get("qualified") else "still in"
+    # Teams estimated from a live or not-yet-official event, before the quota
+    # match below, so an already-qualified team is one row, not two.
+    for item in live_ranges or []:
+        if item.get("gender") not in (None, gender):
+            continue
+        key = item.get("team_key")
+        if not key or key in by_key:
+            continue
+        team = {
+            "team_key": key,
+            "team_name": item.get("team_name") or "",
+            "noc": item.get("noc") or "",
+            "player1": item.get("player1"),
+            "player2": item.get("player2"),
+            "gender": item.get("gender"),
+        }
+        row = _blank_row(team, mapping)
+        _apply_live(row, team, [item], points_for, estimated_table)
+        if not row["status"]:
+            row["status"] = "still in"
+        by_key[row["key"]] = row
     qualified_names = []
     for quota in quotas:
         if quota.gender != gender or quota.awarded_on > today:
@@ -493,25 +514,6 @@ def _race_rows(projection: ranking.Projection, playing: list[dict], live_ranges:
             existing["qualified"] = True
             if not existing["status"]:
                 existing["status"] = "qualified"
-    for item in live_ranges or []:
-        if item.get("gender") not in (None, gender):
-            continue
-        key = item.get("team_key")
-        if not key or key in by_key:
-            continue
-        team = {
-            "team_key": key,
-            "team_name": item.get("team_name") or "",
-            "noc": item.get("noc") or "",
-            "player1": item.get("player1"),
-            "player2": item.get("player2"),
-            "gender": item.get("gender"),
-        }
-        row = _blank_row(team, mapping)
-        _apply_live(row, team, [item], points_for, estimated_table)
-        if not row["status"]:
-            row["status"] = "still in"
-        by_key[row["key"]] = row
     rows = list(by_key.values())
     rows.sort(key=lambda row: (
         row["points"] is None, -(row["points"] or 0), row["name"],
@@ -1224,7 +1226,13 @@ def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
         projection, on_court, live_ranges, quotas, gender, today, label_map,
     )
     focus = _focus_event(events, gender, today, results)
-    if focus is not None and not focus["running"]:
+    # A finished event still awaiting official points keeps its estimated cells.
+    estimated_focus = focus is not None and any(
+        item.get("tournament_no") is not None and focus.get("no") is not None
+        and int(item["tournament_no"]) == int(focus["no"])
+        for item in live_ranges or []
+    )
+    if focus is not None and not focus["running"] and not estimated_focus:
         _apply_finished_places(rows, results, focus, gender)
     event_header = event_column_header(focus) if focus is not None else None
     has_cut = projection.cut_points is not None and projection.qualifiers is not None and not projection.qualifiers.empty

@@ -606,7 +606,9 @@ def test_current_itapema_still_in_teams_rank_by_the_floor():
         rows, _ = plot_race._race_rows(proj, playing, live, [], gender, today, {})
         by_key = {item["team_key"]: item for item in live}
         still = [row for row in rows if row["status"] == "still in"]
-        assert still
+        if not still:
+            # The cached draw is complete (Itapema finished on 13 Dec 2026).
+            continue
         for row in still:
             floor = int(by_key[row["key"]]["floor_place"])
             assert row["points"] == points_for[floor]
@@ -640,7 +642,7 @@ def test_current_itapema_still_in_teams_rank_by_the_floor():
             assert [_as_date(value) for value in line.get_xdata()] == [plot_race.SERIES_START, today]
         checked += 1
     if checked == 0:
-        pytest.skip("no Itapema cache")
+        pytest.skip("no Itapema cache with teams still in")
 
 
 def test_projection_history_is_one_snapshot_per_day(tmp_path):
@@ -823,3 +825,20 @@ def test_no_table_text_runs_off_the_figure():
             box = artist.get_window_extent(renderer)
             assert box.x0 >= -1 and box.x1 <= width + 1, artist.get_text()
         assert plot_race.overlapping_texts(fig) == []
+
+
+def test_qualified_team_from_a_finished_unofficial_event_is_one_row():
+    """Itapema after VIS marked it Finished: nobody on court, points still estimated."""
+    today = date(2026, 12, 14)
+    table = ranking.standings(ranking.empty_results(), today)
+    proj = ranking.project(table, [], gender="M", as_of=today)
+    quota = ranking.Quota("M", frozenset((3, 4)), "BRA", "continental", date(2026, 9, 6),
+                          "Andre/Renato", "South America")
+    ranges = [{
+        "gender": "M", "tournament_no": 9582, "team_key": ranking.team_key(3, 4),
+        "team_name": "Andre/Renato", "noc": "BRA", "player1": 3, "player2": 4,
+        "floor_place": 5, "ceiling_place": 5,
+    }]
+    rows, _ = plot_race._race_rows(proj, [], ranges, [quota], "M", today, {})
+    assert len(rows) == 1
+    assert rows[0]["qualified"] and rows[0]["event_cell"] == "5th"

@@ -855,8 +855,19 @@ def estimates_for_event(event, matches: list[dict], teams: list[dict],
     return rows
 
 
+# Finished (7), PaymentPending (8), Paid (9): over, but points may not be posted yet.
+AWAITING_POINTS_STATUSES = (7, 8, 9)
+
+
 def running_estimates(events: pd.DataFrame, today: date, catalogue: Catalogue) -> list[dict]:
-    """Estimates for counting events that are still running."""
+    """Estimates for counting events that are running or awaiting official points.
+
+    VIS can mark a draw Finished (status 7, or 8/9) a day or more before it
+    posts rank and EarnedPointsTeam. Until every main-draw team has both, the
+    event is estimated from its matches as if it were still running, so the
+    table does not drop it. Once the official points are complete they replace
+    the estimate (fetch_results takes over and merge_results drops this).
+    """
     import ranking
 
     if events is None or events.empty:
@@ -867,19 +878,24 @@ def running_estimates(events: pd.DataFrame, today: date, catalogue: Catalogue) -
         if int(event.type) not in ruleset.counting_types:
             continue
         try:
-            running = int(getattr(event, "status", None)) == vis.TOURNAMENT_RUNNING
+            status = int(getattr(event, "status", None))
         except (TypeError, ValueError):
-            running = False
-        if not running:
             continue
         end = ranking._as_date(event.end)
-        # A past end date is left to the official result. The cut-off is exclusive.
-        if end < ruleset.window_start or end >= ruleset.cutoff or end < today:
+        if end < ruleset.window_start or end >= ruleset.cutoff:
+            continue
+        if status == vis.TOURNAMENT_RUNNING:
+            # A running event past its end date is left to the official result.
+            if end < today:
+                continue
+        elif status not in AWAITING_POINTS_STATUSES or end > today:
             continue
         teams = vis.read_or_skip(
             f"estimates {event.no}", vis.team_results, int(event.no), finished=False,
         )
-        if teams is None or ranking.event_is_finished(getattr(event, "status", None), teams):
+        if teams is None or vis.main_draw_complete({"data": teams}):
+            continue
+        if status == vis.TOURNAMENT_RUNNING and ranking.event_is_finished(status, teams):
             continue
         matches = vis.read_or_skip(
             f"estimates matches {event.no}", vis.match_list, int(event.no), finished=False,

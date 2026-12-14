@@ -427,3 +427,35 @@ def test_official_results_replace_estimates():
     merged = estimates.merge_results(official, estimated)
     assert list(merged["team_name"]) == ["Official"]
     assert "estimated" not in merged.columns or not bool(merged["estimated"].fillna(False).any())
+
+
+def _itapema_events(status, end):
+    return pd.DataFrame([{
+        "no": 9582, "type": 51, "gender": "M", "name": "Beach Elite Itapema",
+        "start": date(2026, 12, 10), "end": end, "status": status,
+    }])
+
+
+@pytest.mark.parametrize("status", [7, 8, 9])
+def test_finished_event_without_official_points_is_still_estimated(monkeypatch, status):
+    """VIS marked Itapema Finished on 14 Dec 2026 before posting any points."""
+    teams = [_team(1, 11, 12, "A/A"), _team(2, 21, 22, "B/B")]
+    calls = []
+    monkeypatch.setattr(estimates.vis, "team_results", lambda no, finished=False: teams)
+    monkeypatch.setattr(estimates.vis, "match_list", lambda no, finished=False: [])
+    monkeypatch.setattr(estimates, "estimates_for_event",
+                        lambda event, matches, t, catalogue, today: calls.append(event.no) or [{"x": 1}])
+    rows = estimates.running_estimates(
+        _itapema_events(status, date(2026, 12, 13)), date(2026, 12, 14), None,
+    )
+    assert rows == [{"x": 1}] and calls == [9582]
+
+
+def test_finished_event_with_official_points_is_left_to_the_official_result(monkeypatch):
+    teams = [_team(1, 11, 12, "A/A", rank=1, points=1200), _team(2, 21, 22, "B/B", rank=2, points=1020)]
+    monkeypatch.setattr(estimates.vis, "team_results", lambda no, finished=False: teams)
+    monkeypatch.setattr(estimates.vis, "match_list", lambda no, finished=False: [])
+    rows = estimates.running_estimates(
+        _itapema_events(7, date(2026, 12, 13)), date(2026, 12, 14), None,
+    )
+    assert rows == []
