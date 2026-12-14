@@ -173,7 +173,7 @@ def _refresh_match_data(events, today: date) -> None:
     print(f"sqlite -> {archive.build_sqlite(archive_root=root).name}")
 
 
-SITE_PLOTS = ("race_women.png", "race_men.png", "timeline.png")
+SITE_PLOTS = ("race_men.png", "race_women.png", "timeline.png")
 _DATE_TOKEN = "__AS_OF__"
 
 

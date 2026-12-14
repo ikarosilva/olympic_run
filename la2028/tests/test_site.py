@@ -32,3 +32,8 @@ def test_site_is_the_page_and_the_three_plots(tmp_path: Path) -> None:
     assert "Weather data by Open-Meteo.com" not in html
     assert "<script" not in html.lower()
     assert "http://" not in html
+
+
+def test_men_plot_comes_before_women():
+    html = (Path(__file__).resolve().parents[1] / "site" / "index.html").read_text(encoding="utf-8")
+    assert html.index('src="race_men.png"') < html.index('src="race_women.png"')
