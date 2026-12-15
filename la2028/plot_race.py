@@ -1339,9 +1339,10 @@ def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
     ranked = [row for row in rows if row["points"] is not None]
     if projection.cut_points is not None:
         ax.axhline(projection.cut_points, color="black", linewidth=2, linestyle="--", zorder=2)
-        ax.text(x0 + timedelta(days=6), projection.cut_points,
-                "  " + _cut_caption(projection, estimated=_cut_is_estimated(results, projection)),
-                va="bottom", ha="left", fontsize=MIN_FONT)
+        # Right end of the line: the left edge holds the team and place labels.
+        ax.text(0.99, projection.cut_points,
+                _cut_caption(projection, estimated=_cut_is_estimated(results, projection)),
+                transform=ax.get_yaxis_transform(), va="bottom", ha="right", fontsize=MIN_FONT)
     elif not ranked:
         upcoming = ""
         later = [row for row in _events(events, gender)
