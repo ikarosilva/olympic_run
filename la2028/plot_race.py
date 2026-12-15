@@ -1084,7 +1084,9 @@ def _cumulative(results: pd.DataFrame, team_key: str, dates: list[date], best_n:
     opening = ranking.points_through(results, team_key, SERIES_START, best_n)
     if not xs:
         xs, ys = [SERIES_START], [opening]
-    elif xs[0] > SERIES_START:
+    elif xs[0] > SERIES_START and opening:
+        # Points carried in from before 1 Dec. A team with none starts at its
+        # first result: no climb from zero, so the first segment is flat.
         xs.insert(0, SERIES_START)
         ys.insert(0, opening)
     if xs[-1] < today:

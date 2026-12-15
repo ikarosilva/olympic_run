@@ -842,3 +842,13 @@ def test_qualified_team_from_a_finished_unofficial_event_is_one_row():
     rows, _ = plot_race._race_rows(proj, [], ranges, [quota], "M", today, {})
     assert len(rows) == 1
     assert rows[0]["qualified"] and rows[0]["event_cell"] == "5th"
+
+
+def test_series_starts_flat_at_the_first_result_not_at_zero():
+    today = date(2026, 12, 15)
+    results = pd.DataFrame([_row(1, 2, "A/B", "BRA", 480)])
+    results["date"] = date(2026, 12, 13)
+    key = ranking.team_key(1, 2)
+    xs, ys = plot_race._cumulative(results, key, [date(2026, 12, 13)], 12, today)
+    assert 0 not in ys
+    assert xs[0] == date(2026, 12, 13) and ys == [480, 480]
