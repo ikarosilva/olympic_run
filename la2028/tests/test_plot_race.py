@@ -226,7 +226,7 @@ def test_event_column_follows_the_type_and_olympic_marks_stay_on_the_name():
     assert "Elite Itapema" in words
     assert "★ Star/Star" in words and _has_cell(words, "in")
     crossed = next(artist for artist in texts if artist.get_text().startswith("✗ "))
-    assert crossed.get_color() == "0.45"
+    assert crossed.get_color() == plot_race.MUTED
     assert crossed.get_fontname() == "DejaVu Sans"
     star = next(artist for artist in texts if artist.get_text() == "★ Star/Star")
     assert star.get_fontname() == "DejaVu Sans"
@@ -308,7 +308,7 @@ def test_teams_already_out_are_drawn_at_the_unverified_table_points():
     words = [artist.get_text() for artist in texts]
     assert "C/D" in words
     assert _has_cell(words, "17th")
-    assert any(artist.get_text() == "(GER)" and artist.get_color() == ger for artist in texts)
+    assert any(artist.get_text() == "(GER)" and artist.get_color() == plot_race.NOC_INK for artist in texts)
     assert any("est. = unverified Beach Elite table" in artist.get_text() for artist in texts)
     assert not any(artist.get_text().startswith("A/B") and artist.get_text().endswith("est.") for artist in texts)
     assert not any("No finished counting events" in artist.get_text() for artist in texts)
@@ -354,8 +354,10 @@ def test_roster_splits_out_teams_and_colours_them_without_overlap():
     palette = colors.load_assigned()
     ger = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(GER)")
     bra = next(artist for artist in fig.findobj(match=lambda a: hasattr(a, "get_text")) if artist.get_text() == "(BRA)")
-    assert ger.get_color() == colors.hex_for("GER", palette)
-    assert bra.get_color() == colors.hex_for("BRA", palette)
+    # The flag carries the country; the NOC text is one light colour on the navy panel.
+    assert ger.get_color() == plot_race.NOC_INK and bra.get_color() == plot_race.NOC_INK
+    drawn = [artist for artist in fig.findobj() if artist.get_gid() == "flag"]
+    assert len(drawn) >= 2
     joined = " ".join(words)
     assert "17th x" not in joined
     assert "T1 x2" in words
@@ -852,3 +854,11 @@ def test_series_starts_flat_at_the_first_result_not_at_zero():
     xs, ys = plot_race._cumulative(results, key, [date(2026, 12, 13)], 12, today)
     assert 0 not in ys
     assert xs[0] == date(2026, 12, 13) and ys == [480, 480]
+
+
+def test_every_noc_in_the_map_has_a_flag_file():
+    import flags
+
+    missing = [noc for noc in flags.NOC_TO_ISO if flags.flag_path(noc) is None]
+    assert missing == []
+    assert flags.flag_image("XXX") is None

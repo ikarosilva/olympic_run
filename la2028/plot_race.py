@@ -20,6 +20,7 @@ import pandas as pd
 
 import colors
 import estimates
+import flags
 import names
 import ranking
 import rules
@@ -52,6 +53,14 @@ _LEGEND = (
 PAGE = "#F3E7CF"
 CREAM = "#FBF6EC"
 INK = "#222222"
+# Navy page and table panel, orange headings (the plot itself stays on cream).
+NAVY = "#0D1B3E"
+PANEL = "#15295A"
+ORANGE = "#F5A623"
+LIGHT = "#F2F4F8"
+NOC_INK = "#B8C2DA"
+MUTED = "#7D88A6"
+FLAG_PT = MIN_FONT * 0.85  # flag height in points
 PROJECTIONS = HERE / "output" / "projections.csv"
 # below-cut and shared-athlete are real outcomes of the projection. They are
 # not one of the four status names in the history file's brief.
@@ -903,6 +912,24 @@ def _data_widths(ax, items: list[tuple[str, str]]) -> list[float]:
     return widths
 
 
+def _draw_flag(ax, noc: str, x: float, y: float, *, faded: bool) -> None:
+    """The NOC's flag, top-left at (x, y). No flag when the NOC is not mapped."""
+    image = flags.flag_image(noc)
+    if image is None:
+        return
+    from matplotlib.offsetbox import AnnotationBbox, OffsetImage
+
+    box = AnnotationBbox(
+        OffsetImage(image, zoom=FLAG_PT / image.shape[0], alpha=0.45 if faded else 1.0),
+        (x, y), xycoords="data", box_alignment=(0, 1.08), frameon=True, pad=0,
+        # A thin light edge, so a dark stripe (France's blue) does not vanish into the panel.
+        bboxprops=dict(edgecolor=MUTED, facecolor="none", linewidth=0.8),
+        annotation_clip=False,
+    )
+    box.set_gid("flag")
+    ax.add_artist(box)
+
+
 def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFrame,
                 projection: ranking.Projection, notes: list[str],
                 event_header: str | None, max_blocks: int = 3) -> None:
@@ -912,8 +939,21 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     """
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
-    ax.set_facecolor(CREAM)
-    ax.axis("off")
+    # A rounded panel a little larger than the axes, so the text has a margin.
+    ax.patch.set_visible(False)
+    from matplotlib.patches import FancyBboxPatch
+
+    pad_x = 0.012
+    pad_y = pad_x * ax.get_window_extent().width / max(ax.get_window_extent().height, 1)
+    ax.add_patch(FancyBboxPatch(
+        (-pad_x, -pad_y), 1 + 2 * pad_x, 1 + 2 * pad_y,
+        boxstyle=f"round,pad=0,rounding_size={pad_x}", transform=ax.transAxes,
+        facecolor=PANEL, edgecolor="none", zorder=-5, clip_on=False, gid="panel",
+    ))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
     shown = _with_cut_row(rows, projection)
     blocks = _table_blocks(len(shown), max_blocks)
     per = max(1, (len(shown) + blocks - 1) // blocks)
@@ -961,6 +1001,7 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     cut_w = widths[cursor]
     cursor += 1
     gap = MIN_FONT * (ax.figure.dpi / 72) * 0.55 / ax.get_window_extent().width
+    flag_w = FLAG_PT * 4 / 3 * (ax.figure.dpi / 72) / ax.get_window_extent().width
     specs = []
     step_cells = 5 if show_event else 4
     for meta in groups_meta:
@@ -977,7 +1018,7 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
             cursor += step_cells
         points_w = max(points_w, points_header_w)
         event_w = max(event_w, event_header_w)
-        left = max(header_w, rank_w + gap + name_w + gap + noc_w)
+        left = max(header_w, rank_w + gap + flag_w + gap * 0.6 + name_w + gap + noc_w)
         span = left + gap + points_w
         if show_event:
             span += gap + event_w
@@ -1003,30 +1044,35 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
     origin = 0.0
     for spec in specs:
         rank_x = origin
-        name_x = rank_x + spec["rank_w"] + gap
+        flag_x = rank_x + spec["rank_w"] + gap
+        name_x = flag_x + flag_w + gap * 0.6
         noc_x = name_x + spec["name_w"] + gap
         points_x = origin + spec["left"] + gap
         event_x = points_x + spec["points_w"] + gap
         y = 0.99
         ax.text(origin, y, "#  Team (NOC)", fontsize=MIN_FONT, fontweight="bold",
-                fontfamily=TABLE_FONT, color="0.25", va="top")
+                fontfamily=TABLE_FONT, color=ORANGE, va="top")
         ax.text(points_x, y, "Points", fontsize=MIN_FONT, fontweight="bold",
-                fontfamily=TABLE_FONT, color="0.25", va="top")
+                fontfamily=TABLE_FONT, color=ORANGE, va="top")
         if show_event:
             ax.text(event_x, y, event_header, fontsize=MIN_FONT, fontweight="bold",
-                    fontfamily=TABLE_FONT, color="0.25", va="top")
-        y -= step
+                    fontfamily=TABLE_FONT, color=ORANGE, va="top")
+        rule_y = y - step * 0.92
+        ax.plot([origin, origin + spec["span"]], [rule_y, rule_y], color=ORANGE, linewidth=1.6,
+                solid_capstyle="butt")
+        y -= step * 1.08
         for item in spec["meta"]:
             if item is None:
                 ax.text(origin, y, "— projected cut —", fontsize=MIN_FONT, fontfamily=TABLE_FONT,
-                        color="0.25", va="top")
+                        color=ORANGE, va="top")
                 y -= step
                 continue
             rank, name, noc, points, event, capped, noc_code = item
-            ink = "0.45" if capped else "0.1"
+            ink = MUTED if capped else LIGHT
             ax.text(rank_x, y, rank, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
+            _draw_flag(ax, noc_code, flag_x, y, faded=capped)
             ax.text(name_x, y, name, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
-            noc_colour = "0.45" if capped else colors.hex_for(noc_code, palette)
+            noc_colour = MUTED if capped else NOC_INK
             ax.text(noc_x, y, noc, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=noc_colour, va="top")
             ax.text(points_x, y, points, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=ink, va="top")
             if show_event and event:
@@ -1035,14 +1081,14 @@ def _draw_table(ax, rows: list[dict], qualified: list[str], palette: pd.DataFram
         origin += spec["span"] + block_gutter + extra
     y = 0.99 - step * (1 + per)
     for line in qualified_lines:
-        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.2",
+        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=LIGHT,
                 va="top", clip_on=False)
         y -= step
-    ax.text(0.0, y, _LEGEND, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.35",
+    ax.text(0.0, y, _LEGEND, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=NOC_INK,
             va="top", clip_on=False)
     y -= step
     for line in note_lines:
-        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color="0.35",
+        ax.text(0.0, y, line, fontsize=MIN_FONT, fontfamily=TABLE_FONT, color=NOC_INK,
                 va="top", clip_on=False)
         y -= step
 
@@ -1248,7 +1294,7 @@ def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
     # Shorter than the table: the series is a few flat lines, not a filled chart.
     timeline_h = 7.5
     fig = plt.figure(figsize=(FIGURE_WIDTH, timeline_h + table_h))
-    fig.patch.set_facecolor(PAGE)
+    fig.patch.set_facecolor(NAVY)
     grid = fig.add_gridspec(2, 1, height_ratios=[timeline_h, table_h])
     ax = fig.add_subplot(grid[0])
     side = fig.add_subplot(grid[1])
@@ -1368,8 +1414,8 @@ def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
         ax.set_yticks([])
 
     ax.set_xlim(x0, x1)
-    ax.set_ylabel(f"Ranking points (best {best_n})", fontsize=LABEL_FONT, color=INK)
-    ax.tick_params(labelsize=LABEL_FONT, colors=INK)
+    ax.set_ylabel(f"Ranking points (best {best_n})", fontsize=LABEL_FONT, color=LIGHT)
+    ax.tick_params(labelsize=LABEL_FONT, colors=LIGHT)
     for spine in ax.spines.values():
         spine.set_color("#C4B89A")
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
@@ -1382,7 +1428,8 @@ def _plot_gender(*, gender: str, gender_name: str, results: pd.DataFrame,
         plt.close(fig)
         raise
     day = rules.as_of_label(today).removeprefix("as of ")
-    fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=TITLE_FONT, color=INK, y=0.992)
+    fig.suptitle(f"LA 2028 Race - {gender_name.title()} - {day}", fontsize=TITLE_FONT, color=ORANGE,
+                 fontweight="bold", y=0.992)
     return fig
 
 
