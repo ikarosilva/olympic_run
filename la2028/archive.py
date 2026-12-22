@@ -288,6 +288,14 @@ def _estimate(number: int, place) -> tuple[str, str]:
     return int(points), estimates.BEACH_ELITE_2026_V1["status"]
 
 
+def _text(*values) -> str:
+    """First value that is not blank, as stripped text. NaN from a CSV cell counts as blank."""
+    for value in values:
+        if not _blank(value):
+            return str(value).strip()
+    return ""
+
+
 def build_tournament(info: dict, venue: dict | None) -> list[dict]:
     venue = venue or {}
     number = int(info["no"])
@@ -298,13 +306,13 @@ def build_tournament(info: dict, venue: dict | None) -> list[dict]:
         points_status = estimates.BEACH_ELITE_2026_V1["status"]
     return [{
         "tournament_no": number,
-        "name": (info.get("name") or "").strip(),
+        "name": _text(info.get("name")),
         "type": _int_or_blank(info.get("type")),
         "gender": _gender(info.get("gender")),
-        "venue": (venue.get("venue_name") or "").strip(),
-        "city": (venue.get("city") or "").strip(),
-        "country": (venue.get("country") or info.get("countryCode") or "").strip(),
-        "federation_code": str(info.get("federationCode") or "").strip(),
+        "venue": _text(venue.get("venue_name")),
+        "city": _text(venue.get("city")),
+        "country": _text(venue.get("country"), info.get("countryCode")),
+        "federation_code": _text(info.get("federationCode")),
         "lat": venue.get("latitude") if not _blank(venue.get("latitude")) else "",
         "lon": venue.get("longitude") if not _blank(venue.get("longitude")) else "",
         "start_date": str(info.get("start") or info.get("startDateMainDraw") or "")[:10],

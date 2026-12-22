@@ -431,3 +431,14 @@ def test_match_duration_is_the_sum_of_played_sets_and_local_time_is_kept():
     # A played set without a duration leaves the match blank, never a partial sum.
     assert second["duration_min"] == "" and second["start_time_local"] == ""
     assert archive.match_minutes({"set1_a": 21, "set1_b": 19, "set1_duration_s": 600}) == 10
+
+
+def test_blank_venue_cells_from_the_venues_csv_do_not_crash():
+    """Dubai's row has no venue name; pandas reads the empty cell as NaN."""
+    venue = {"venue_name": float("nan"), "city": "Dubai", "country": "AE",
+             "latitude": float("nan"), "longitude": float("nan")}
+    info = {"no": 9584, "name": "Beach World Series Dubai", "type": 3, "gender": "M",
+            "countryCode": float("nan"), "federationCode": "UAE"}
+    (row,) = archive.build_tournament(info, venue)
+    assert row["venue"] == "" and row["city"] == "Dubai" and row["country"] == "AE"
+    assert row["lat"] == "" and row["federation_code"] == "UAE"
