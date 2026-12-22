@@ -68,8 +68,13 @@ jobs:
       - name: Install test and audit tools
         run: python -m pip install --require-hashes -r requirements-dev.txt
 
+      # Owner-approved exception (22 Dec 2026): GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), Pillow
+      # 13.0.0 ImageMath crash on a crafted TIFF. No fixed release yet. Not reachable here: the
+      # pipeline only writes PNGs via matplotlib and reads its own committed PNGs; it never
+      # uses ImageMath or opens TIFF or outside images. Remove the flag once a fixed Pillow is
+      # pinned. Every other advisory still fails the run.
       - name: Audit requirements.txt
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Test
         run: python -m pytest la2028/tests
