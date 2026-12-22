@@ -81,9 +81,9 @@ One row per match. Source: VIS `GetBeachMatchList`.
 | sets_a | sets won | VIS match points. Rally-by-rally lines are not in the stored fields |
 | sets_b | sets won | |
 | start_time_utc | UTC | `YYYY-MM-DDTHH:MM:SSZ` from VIS `UtcDate` and `UtcTime` |
-| start_time_local | | Blank. The stored match list has UTC only |
+| start_time_local | | Venue clock, `YYYY-MM-DDTHH:MM:SS` with no zone (VIS LocalDate/LocalTime). Blank when VIS has none |
 | court | | VIS court |
-| duration_min | minutes | Blank when VIS did not publish a duration |
+| duration_min | minutes | Sum of the played sets' durations, rounded (VIS has no match-duration field). Blank when any played set has no duration |
 | city | | Tournament city (same as `tournament.city`; every match of an event has the same value) |
 | country | | Tournament country (same as `tournament.country`) |
 | set1_a … set3_b | points | Points per set for team A and team B (VIS `PointsTeamASet1` …). Blank for a set not played |
@@ -98,7 +98,7 @@ Source: VIS `GetBeachStatisticList`. Keyed by `tournament_no`, `match_no`, and `
 
 Counting columns, same order in both tables: `spikeTotal`, `spikePoint`, `spikeFault`, `spikeContinue`, `blockTotal`, `blockPoint`, `blockFault`, `blockContinue`, `serveTotal`, `servePoint`, `serveFault`, `serveContinue`, `receptionTotal`, `receptionFault`, `receptionContinue`, `digTotal`, `digExcellent`, `digFault`, `digContinue`, `setTotal`, `setFault`, `setContinue`, `pointTotal`, `attemptTotal`, `faultTotal`, `nbRallies`, `nbMatches`, `nbSets`.
 
-Team rows are the sum of the two players when both were scouted. `nbRallies` is not a usable rally count.
+Team rows are the sum of the two players when both were scouted. So in a team row `nbMatches` is 2 and `nbSets` is twice the sets played; use a player row for match size. `nbRallies` is not a usable rally count (about 470 per player in a 96-rally match; its meaning is unknown).
 
 ## weather_hourly.csv
 

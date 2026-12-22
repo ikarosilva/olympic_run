@@ -252,7 +252,7 @@ def match_list_request(tournament_no: int) -> str:
     return ('<Request Type="GetBeachMatchList" '
             'Fields="No NoInTournament NoTournament NoTeamA NoTeamB TeamAName TeamBName '
             'PointsTeamA PointsTeamB MatchPointsA MatchPointsB Winner RoundName RoundPhase '
-            'Status UtcDate UtcTime Court NoPool '
+            'Status UtcDate UtcTime LocalDate LocalTime Court NoPool '
             'PointsTeamASet1 PointsTeamBSet1 PointsTeamASet2 PointsTeamBSet2 '
             'PointsTeamASet3 PointsTeamBSet3 DurationSet1 DurationSet2 DurationSet3">'
             f'<Filter NoTournament="{int(tournament_no)}"/></Request>')

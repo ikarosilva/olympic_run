@@ -461,6 +461,46 @@ def _winner(match: dict, keys: dict[int, str]) -> str:
         return ""
 
 
+def match_minutes(match: dict):
+    """Match length in whole minutes: the sum of the played sets' durations.
+
+    VIS has no match-duration field. A set is played when it has a score. Blank when
+    any played set has no duration, never a partial sum.
+    """
+    total = 0
+    played = 0
+    for n in (1, 2, 3):
+        a = match.get(f"pointsTeamASet{n}", match.get(f"set{n}_a"))
+        b = match.get(f"pointsTeamBSet{n}", match.get(f"set{n}_b"))
+        if _blank(a) and _blank(b):
+            continue
+        try:
+            if int(a) == 0 and int(b) == 0:
+                continue
+        except (TypeError, ValueError):
+            pass
+        seconds = _positive_int(match.get(f"durationSet{n}", match.get(f"set{n}_duration_s")))
+        if seconds == "":
+            return ""
+        played += 1
+        total += int(seconds)
+    if not played:
+        return ""
+    return int(round(total / 60))
+
+
+def _local_stamp(day, clock) -> str:
+    """Local start as YYYY-MM-DDTHH:MM:SS (no zone: the venue's clock). Blank when missing."""
+    if _blank(day) or _blank(clock):
+        return ""
+    text = f"{str(day).strip()[:10]}T{str(clock).strip()[:8]}"
+    try:
+        datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return ""
+    return text
+
+
 def _home(noc: str, federation: str):
     """True when the team's country is the host federation. Blank when either is unknown."""
     if not noc or not federation:
@@ -506,9 +546,9 @@ def build_matches(number: int, matches: list[dict], keys: dict[int, str],
             "sets_a": _int_or_blank(match.get("matchPointsA")),
             "sets_b": _int_or_blank(match.get("matchPointsB")),
             "start_time_utc": start,
-            "start_time_local": "",
+            "start_time_local": _local_stamp(match.get("localDate"), match.get("localTime")),
             "court": "" if _blank(match.get("court")) else str(match.get("court")).strip(),
-            "duration_min": _positive_int(match.get("duration")),
+            "duration_min": match_minutes(match),
             "city": city,
             "country": country,
             **{f"set{n}_{side}": _int_or_blank(match.get(f"pointsTeam{side.upper()}Set{n}"))
@@ -606,7 +646,8 @@ def build_match_weather(number: int, matches: list[dict], hourly: list[dict]) ->
         if moment is not None and stamps:
             chosen_at = weather.nearest_hour(moment, [item[0] for item in stamps])
             chosen = by_time.get(chosen_at)
-        duration = _positive_int(match.get("duration") or match.get("duration_min"))
+        duration = _positive_int(match.get("duration_min")) if not _blank(match.get("duration_min")) \
+            else match_minutes(match)
         means = {name: "" for name in (
             "temperature_c_mean", "relative_humidity_pct_mean", "wind_speed_ms_mean",
             "wet_bulb_c_mean", "wbgt_c_mean",

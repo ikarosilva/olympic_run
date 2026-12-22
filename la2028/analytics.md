@@ -199,11 +199,10 @@ Go to Bayes once the logistic version shows which terms are worth keeping.
 ### 8.4 Phases
 
 **Phase 0: data**
-- [ ] Fix the archive: `duration_min` (sum of set durations) and `start_time_local` are empty for
-      every match; the match-average weather columns are empty as a result.
-- [ ] Check what VIS means by `nbRallies`, `nbMatches`, `nbSets` in team stats (values look like
-      the two players' rows added together, and `nbRallies` is far above the rally count).
-      Mark them unreliable until explained.
+- [x] Fix the archive: `duration_min` is now the sum of the set durations and `start_time_local`
+      comes from VIS LocalDate/LocalTime, so the match-average weather columns fill in too.
+- [x] `nbMatches` / `nbSets` in team rows are the two players' rows added together (use a player
+      row). `nbRallies` matches nothing known: not used.
 - [ ] Backfill 2025-26 Beach Pro Tour events (Elite, Challenge, Finals, Worlds) into the same
       archive format. Two Itapema draws (about 64 matches each) are too few to fit team effects.
 - [ ] Set table: one row per set per orientation, built from `matches.csv`, with set number,

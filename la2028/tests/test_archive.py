@@ -25,7 +25,9 @@ def _event():
     matches = [{
         "no": 100, "noTeamA": 10, "noTeamB": 11, "roundName": "Final", "roundPhase": 4,
         "status": 15, "matchPointsA": 2, "matchPointsB": 0, "utcDate": "2026-12-13",
-        "utcTime": "18:00:00", "court": "1", "duration": 70,
+        "utcTime": "18:00:00", "court": "1",
+        "pointsTeamASet1": 21, "pointsTeamBSet1": 15, "pointsTeamASet2": 21, "pointsTeamBSet2": 17,
+        "durationSet1": 2100, "durationSet2": 2100,
     }]
     players = pd.DataFrame([{
         "tournament_no": 7, "match_no": 100, "team_no": 10, "player_id": 1,
@@ -410,3 +412,22 @@ def test_height_and_age_are_derived_and_birth_dates_are_not_stored():
     assert (row["player1_age"], row["player2_age"], row["team_age"]) == (26, 31, 28.5)
     assert not any("birth" in column for column in archive.TEAMS_COLUMNS)
     assert not any("1995" in str(value) or "2000-11" in str(value) for value in row.values())
+
+
+def test_match_duration_is_the_sum_of_played_sets_and_local_time_is_kept():
+    two_sets = {
+        "no": 1, "noTeamA": 10, "noTeamB": 11, "matchPointsA": 2, "matchPointsB": 0,
+        "pointsTeamASet1": 21, "pointsTeamBSet1": 17, "pointsTeamASet2": 23, "pointsTeamBSet2": 21,
+        "pointsTeamASet3": 0, "pointsTeamBSet3": 0,
+        "durationSet1": 1126, "durationSet2": 1280, "durationSet3": None,
+        "localDate": "2026-12-13", "localTime": "18:00:00",
+        "utcDate": "2026-12-13", "utcTime": "21:00:00",
+    }
+    missing = dict(two_sets, no=2, durationSet2=None, localTime="")
+    keys = {10: "1-2", 11: "3-4"}
+    first, second = archive.build_matches(9583, [two_sets, missing], keys)
+    assert first["duration_min"] == 40  # 2406 s
+    assert first["start_time_local"] == "2026-12-13T18:00:00"
+    # A played set without a duration leaves the match blank, never a partial sum.
+    assert second["duration_min"] == "" and second["start_time_local"] == ""
+    assert archive.match_minutes({"set1_a": 21, "set1_b": 19, "set1_duration_s": 600}) == 10
