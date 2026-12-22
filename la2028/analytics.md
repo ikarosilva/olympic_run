@@ -150,3 +150,81 @@ raw weather vs conditioning effect; win probability vs entry-points difference (
 - [ ] Logistic and mixed-effects models; home effect; country effects with shrinkage.
 - [ ] Gradient boosting + SHAP; factor analysis of the stats.
 - [ ] Plots listed in section 6.
+
+## 8. Set-margin model: implementation plan
+
+Decided with the owner (22 Dec 2026): the unit is the **set**, not the match. More rows, and it
+can show team habits by set: slow starters (set 1) and teams that fade or rise in set 3.
+
+### 8.1 Label
+
+One row per set per orientation (A-B and B-A, ground rules in section 2):
+
+- `points_won`, `points_lost` for team A in that set, and `set_no` (1, 2, 3).
+- Reported outcome: set point difference = `points_won - points_lost`.
+- Modelled outcome: each rally is a trial won by A with probability p, so A's points in a set are
+  binomial (`points_won` of `points_won + points_lost`). The expected set difference follows from
+  p and the set length. This handles the 15-point third set and deuce sets without rescaling.
+  (Approximation: rallies are not independent; the serving side matters. Fine for a first model.)
+- Matches without set scores (forfeit, retirement) are left out, never filled with zero.
+
+### 8.2 Logistic regression or hierarchical Bayes?
+
+They are the same model at two levels of effort, so this is a sequence, not a choice:
+
+    logit(p) = strength_A - strength_B + home + set_no effect
+               + team set-1 / set-3 effects + country + weather terms
+
+- **Regularised logistic regression (first).** L2 penalties shrink the team, set and country
+  effects toward zero. That is the same as a hierarchical model with fixed prior widths.
+  Fast, no new dependency (Newton's method in numpy), easy to test.
+- **Hierarchical Bayes (second).** The same formula, but the prior widths (how much teams,
+  set habits and countries really differ) are learned from the data, and every effect gets an
+  interval. The owner's country plot needs those intervals, and set-3 effects rest on few sets
+  per team, where partial pooling matters most. Needs a new dependency (PyMC, or Stan via
+  cmdstanpy): owner approval, pinned with hashes, pip-audit clean.
+
+Go to Bayes once the logistic version shows which terms are worth keeping.
+
+### 8.3 Pitfalls the design must handle
+
+- Sets in one match are not independent. Validation keeps whole events together: train on
+  earlier events, test on the next one. Never split sets of a match across train and test.
+- Third sets happen only when sets 1-2 split, so they come from closer matches. A team's set-3
+  effect is measured against what the matchup predicts, never against its raw average.
+- Pre-match prediction cannot use the result of set 1. Momentum (previous set's margin as a
+  feature) is a later, separate model that needs set-by-set simulation.
+- Strength must be in the model (section 2), or set habits absorb team quality.
+
+### 8.4 Phases
+
+**Phase 0: data**
+- [ ] Fix the archive: `duration_min` (sum of set durations) and `start_time_local` are empty for
+      every match; the match-average weather columns are empty as a result.
+- [ ] Check what VIS means by `nbRallies`, `nbMatches`, `nbSets` in team stats (values look like
+      the two players' rows added together, and `nbRallies` is far above the rally count).
+      Mark them unreliable until explained.
+- [ ] Backfill 2025-26 Beach Pro Tour events (Elite, Challenge, Finals, Worlds) into the same
+      archive format. Two Itapema draws (about 64 matches each) are too few to fit team effects.
+- [ ] Set table: one row per set per orientation, built from `matches.csv`, with set number,
+      points, home flags, and the match's event, round and date.
+
+**Phase 1: baseline (no new dependency)**
+- [ ] Binomial logistic with team strength only (a points-level Bradley-Terry model). Strength is
+      per team, allowed to drift between events.
+- [ ] Compare with the entry-points baseline: point log loss, set-margin mean absolute error.
+
+**Phase 2: set habits and context (no new dependency)**
+- [ ] Add set number, team set-1 and set-3 effects (L2-shrunk), home flag, country effects.
+- [ ] Keep a term only if it improves held-out log loss on later events.
+
+**Phase 3: hierarchical Bayes (needs dependency approval)**
+- [ ] Same formula with learned prior widths; team, set-habit and country effects with intervals.
+- [ ] Plots: countries sorted by effect with intervals; teams' set-1 and set-3 effects with
+      intervals; home effect.
+
+**Phase 4: match predictions**
+- [ ] Simulate best-of-3 from the per-set p to get P(win) and the expected margin.
+- [ ] Check calibration on held-out events (predicted vs actual win rate by bin), Brier score.
+
+Weather terms (section 5) join in phase 2 or 3, once the reference-city table is reviewed.
