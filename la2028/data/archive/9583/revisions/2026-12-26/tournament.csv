@@ -1,0 +1,2 @@
+tournament_no,name,type,gender,venue,city,country,federation_code,lat,lon,start_date,end_date,status,points_table,points_status
+9583,Beach Elite Itapema,51,W,Arena Circuito Mundial de Vôlei de Praia,Itapema,BR,BRA,-27.140580,-48.589975,2026-12-10,2026-12-13,7,beach_elite_2026_v1,unverified
